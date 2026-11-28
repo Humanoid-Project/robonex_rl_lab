@@ -22,9 +22,11 @@ from robonex_common.limits import (
     placeholder_motor_ids,
     require_placeholder_consent,
 )
+from robonex_common.models import VER3_MODELS
 from robonex_common.motors import MOTOR_SPECS
 
-ROBOT_VARIANTS = {**{name: name for name in VARIANT_MOTOR_IDS}, "edu": "ver2", **LEGACY_VARIANT_NAMES}
+VARIANT_IDS = {**VARIANT_MOTOR_IDS, **{name: tuple(model.motor_ids) for name, model in VER3_MODELS.items()}}
+ROBOT_VARIANTS = {**{name: name for name in VARIANT_IDS}, "edu": "ver2", **LEGACY_VARIANT_NAMES}
 RETIRED_ROBOT_MODELS = ("ver2_pro", "ver2_max", "pro", "max")
 RETIRED_NOTE = "retired: the Ver.2 robot is now one model, ver2"
 LEG_MOTOR_IDS = tuple(joint.motor_id for joint in ACTUATED_JOINTS)
@@ -39,6 +41,12 @@ MOTOR_BY_NAME = {
     for joint in ALL_MOTORS
     for name in (joint.hardware_name, joint.model_name, joint.model_name.removesuffix("_joint"))
 }
+MOTOR_BY_NAME.update({
+    name: MOTOR_BY_ID[motor_id]
+    for model in VER3_MODELS.values()
+    for motor_id, joint_name in model.names_by_id.items()
+    for name in (joint_name, joint_name.removesuffix("_joint"))
+})
 SYS_NET = Path("/sys/class/net")
 CAN_BITRATE = 1000000
 FOREIGN_TRAFFIC_WAIT_S = 0.5
@@ -53,8 +61,8 @@ def variant_name(value):
     if value in RETIRED_ROBOT_MODELS:
         raise ValueError(f"{value} is {RETIRED_NOTE}")
     name = canonical_variant(ROBOT_VARIANTS.get(value, value))
-    if name not in VARIANT_MOTOR_IDS:
-        known = ", ".join([*ROBOT_VARIANTS, *VARIANT_MOTOR_IDS])
+    if name not in VARIANT_IDS:
+        known = ", ".join(ROBOT_VARIANTS)
         raise ValueError(f"unknown robot variant {value!r} (known: {known})")
     return name
 
@@ -68,13 +76,13 @@ def resolve_variant(override=None, need_identity=True):
             return requested, f"--robot {override} (no identity file at {path})"
         raise ValueError(
             f"no robot identity file: write the attached robot's variant once with "
-            f"`mkdir -p {path.parent} && echo ver2 > {path}` (known: {', '.join(VARIANT_MOTOR_IDS)})"
+            f"`mkdir -p {path.parent} && echo ver2 > {path}` (known: {', '.join(VARIANT_IDS)})"
         )
     if attached in RETIRED_ROBOT_MODELS:
         raise ValueError(f"{path} names {attached}, which is {RETIRED_NOTE}")
     attached = canonical_variant(attached)
-    if attached not in VARIANT_MOTOR_IDS:
-        raise ValueError(f"{path} names an unknown robot variant {attached!r} (known: {', '.join(VARIANT_MOTOR_IDS)})")
+    if attached not in VARIANT_IDS:
+        raise ValueError(f"{path} names an unknown robot variant {attached!r} (known: {', '.join(VARIANT_IDS)})")
     if requested and requested != attached:
         raise ValueError(f"--robot {override} disagrees with the attached robot {attached} ({path})")
     return attached, str(path)
@@ -151,7 +159,7 @@ def _token_ids(token, variant, variant_ids):
 
 
 def resolve_motor_ids(tokens, variant):
-    variant_ids = set(VARIANT_MOTOR_IDS[variant])
+    variant_ids = set(VARIANT_IDS[variant])
     if not tokens:
         return list(LEG_MOTOR_IDS)
     ids = set()
@@ -304,7 +312,7 @@ def sim_state(motor_id, actuator_ids):
 
 def print_banner(variant, source, motor_ids, actuator_ids, model_name, not_in_sim="not simulated",
                  interface="socketcan", sys_net=SYS_NET):
-    variant_ids = VARIANT_MOTOR_IDS[variant]
+    variant_ids = VARIANT_IDS[variant]
     print(f"Robot       : {variant} (from {source})")
     print(f"Variant has : {format_ids(variant_ids)}")
     print(f"Selected    : {format_ids(motor_ids)} ({len(motor_ids)} motors)")

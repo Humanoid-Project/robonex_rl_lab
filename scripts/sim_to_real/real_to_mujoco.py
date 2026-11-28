@@ -27,9 +27,9 @@ from robonex_can import (
     channel_for_id,
     clamp,
 )
-from robonex_common.joints import VARIANT_MOTOR_IDS
 from bench import (
     ROBOT_VARIANTS,
+    VARIANT_IDS,
     deg_text,
     open_checked,
     print_banner,
@@ -316,7 +316,7 @@ def run(args):
     motor_ids, problems = validate_args(args)
     if problems:
         raise RuntimeError("Argument error:\n  " + "\n  ".join(problems))
-    model_path, model, variant_actuators = load_fixed_model(args.model, VARIANT_MOTOR_IDS[args.variant])
+    model_path, model, variant_actuators = load_fixed_model(args.model, VARIANT_IDS[args.variant], args.variant)
     actuator_ids = {mid: aid for mid, aid in variant_actuators.items() if mid in motor_ids}
     limits = model_limits_rad(model, actuator_ids)
     limits.update({mid: JOINT_LIMITS_RAD[mid] for mid in motor_ids if mid not in actuator_ids})

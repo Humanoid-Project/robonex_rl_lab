@@ -41,6 +41,7 @@ from robonex_can import (
     JOINT_LIMITS_RAD,
     JOINT_MAP,
     MOTOR_ACTUATORS,
+    actuator_names_by_id,
     MOTOR_MODELS,
     POLICY_MOTOR_IDS,
     Motor,
@@ -113,7 +114,8 @@ def safe_limits(motor_ids, margin_rad, limits):
         result[mid] = inner
     return result
 
-def verify_model_limits(model, actuator_ids, motor_ids):
+def verify_model_limits(model, actuator_ids, motor_ids, variant=None):
+    candidates = VER3_MODELS if variant in VER3_MODELS else ROBOT_MODELS
     simulated = [mid for mid in motor_ids if mid in actuator_ids]
     got = {mid: tuple(float(v) for v in model.actuator_ctrlrange[actuator_ids[mid]]) for mid in simulated}
     mismatched = [
@@ -130,22 +132,22 @@ def verify_model_limits(model, actuator_ids, motor_ids):
         )
     motor_ids = [mid for mid in simulated if mid in LEG_MOTOR_IDS]
     if not motor_ids:
-        if len(ROBOT_MODELS) != 1:
+        if len(candidates) != 1:
             raise RuntimeError(
                 "no selected leg motor has a MuJoCo actuator, so the robot model cannot be inferred from the model; "
                 "select at least one leg motor"
             )
-        return next(iter(ROBOT_MODELS.values()))
+        return next(iter(candidates.values()))
     got = {mid: got[mid] for mid in motor_ids}
     matches = []
-    for profile in ROBOT_MODELS.values():
+    for profile in candidates.values():
         want = profile.joint_limits_by_id()
         if all(np.allclose(got[mid], want[mid], atol=5e-6, rtol=0.0) for mid in motor_ids):
             matches.append(profile)
     if len(matches) != 1:
         raise RuntimeError(
             f"MuJoCo actuator limits {got} match {len(matches)} robonex-common robot models "
-            f"({', '.join(sorted(ROBOT_MODELS))}); exactly one must match. "
+            f"({', '.join(sorted(candidates))}); exactly one must match. "
             "Use matching source and generated models."
         )
     return matches[0]
@@ -153,7 +155,7 @@ def verify_model_limits(model, actuator_ids, motor_ids):
 LEG_PROFILE = {identity: robot_model(identity).leg_profile for identity in ROBOT_VARIANTS.values()}
 
 
-FIXED_MODELS = {"ver2": "ver2/mujoco/robot/edu/scene_fixed.xml"}
+FIXED_MODELS = {"ver2": "ver2/mujoco/robot/edu/scene_fixed.xml", "ver3": "ver3/mujoco/robot/full/scene_fixed.xml"}
 
 
 def fixed_model_path(variant):
@@ -274,7 +276,7 @@ def hold_roll_band(commands, previous, pairs, limits, roll):
     return out
 
 
-def load_fixed_model(path, motor_ids):
+def load_fixed_model(path, motor_ids, variant="ver2"):
     path = path.expanduser().resolve()
     if not path.is_file():
         raise RuntimeError(
@@ -285,9 +287,10 @@ def load_fixed_model(path, motor_ids):
     if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "root") >= 0:
         raise RuntimeError(f"Model has a free root joint; use a fixed-base scene: {path}")
 
+    names = actuator_names_by_id(variant)
     actuator_ids = {}
     for mid in motor_ids:
-        actuator_name = MOTOR_ACTUATORS[mid]
+        actuator_name = names[mid]
         aid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, actuator_name)
         if aid < 0:
             if mid in POLICY_MOTOR_IDS:

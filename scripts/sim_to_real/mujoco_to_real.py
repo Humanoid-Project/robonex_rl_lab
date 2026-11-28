@@ -29,9 +29,10 @@ from robonex_can import (
 )
 
 from robonex_can import MOTOR_MODELS, blocked_motor_problem
-from robonex_common.joints import MOTOR_BY_ID, VARIANT_MOTOR_IDS
+from robonex_common.joints import MOTOR_BY_ID
 from bench import (
     ROBOT_VARIANTS,
+    VARIANT_IDS,
     add_placeholder_consent_flag,
     attached_robot_model,
     bench_gains,
@@ -526,7 +527,7 @@ def run_session(args, setup, box, receiver):
         try:
             check_foreign_traffic(motor_ids, args.interface, allow=args.allow_foreign_readers)
             buses, motors, hubs = open_checked(open_hardware, motor_ids, args.interface, args.host_id)
-            idle = stop_idle_motors(buses, motor_ids, args.host_id, VARIANT_MOTOR_IDS[args.variant])
+            idle = stop_idle_motors(buses, motor_ids, args.host_id, VARIANT_IDS[args.variant])
             if idle:
                 print(f"Stop sent to the other motors on the open buses: {idle}")
             measured, zero_failures = inspect_zero_positions(
@@ -599,9 +600,9 @@ def run(args):
     check_gain_table()
     margin_rad = math.radians(args.limit_margin_deg)
     args.kp, args.kd, capped = bench_gains(motor_ids, args.gain_scale)
-    model_path, model, variant_actuators = load_fixed_model(args.model, VARIANT_MOTOR_IDS[args.variant])
+    model_path, model, variant_actuators = load_fixed_model(args.model, VARIANT_IDS[args.variant], args.variant)
     actuator_ids = {mid: aid for mid, aid in variant_actuators.items() if mid in motor_ids}
-    profile = verify_model_limits(model, actuator_ids, motor_ids)
+    profile = verify_model_limits(model, actuator_ids, motor_ids, args.variant)
     model_limits = profile.joint_limits_by_id()
     model_stops = profile.stop_limits_by_id()
     hard_limits = {mid: model_stops[mid] if mid in model_stops else JOINT_LIMITS_RAD[mid] for mid in motor_ids}

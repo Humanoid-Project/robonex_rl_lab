@@ -1769,6 +1769,9 @@ class ReadRecorder:
                 self.arrays.error = f"save failed: {type(error).__name__}: {error}"
 
 
+HELD_FIELDS = ("age_ms", "pos", "vel", "torque", "temp", "fault", "commanded")
+
+
 class TelemetryRecorder:
     """Per-policy-step record of everything needed to diagnose a hardware stop.
 
@@ -1789,6 +1792,9 @@ class TelemetryRecorder:
         self.order = joint_row_order(contract)
         self.motors = motors
         self.hubs = dict(sorted((hubs or {}).items()))
+        policy_ids = {motor_id for _, motor_id in self.order}
+        names = joint_names_by_id(contract.robot_model)
+        self.held = [(names[motor_id], motor_id) for motor_id in sorted(motors) if motor_id not in policy_ids]
         self.dropped = 0
         self.meta = None
         self.arrays = StepArrays(self.path.with_name(self.path.stem + "_arrays.npz"))
@@ -1818,6 +1824,9 @@ class TelemetryRecorder:
             header += list(GRAVITY_BC_COLUMNS)
         if self.fresh_feedback:
             header += list(FRESH_COLUMNS)
+        for name, _ in self.held:
+            short = name.replace("_joint", "")
+            header += [f"{short}.{field_name}" for field_name in HELD_FIELDS]
         header.append("stop_reason")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -1886,6 +1895,18 @@ class TelemetryRecorder:
             row += gravity_bc_cells(gravity_bc)
         if self.fresh_feedback:
             row += fresh_cells(fresh)
+        for _, motor_id in self.held:
+            motor = self.motors.get(motor_id)
+            stamp = getattr(motor, "last_feedback_time", None)
+            row += [
+                round((sampled_at - stamp) * 1000.0, 3) if stamp else "",
+                _round(getattr(motor, "last_position", None)),
+                _round(getattr(motor, "last_velocity", None)),
+                _round(getattr(motor, "last_torque", None)),
+                _round(getattr(motor, "last_temp", None)),
+                getattr(motor, "last_fault", ""),
+                _round(commands.get(motor_id)),
+            ]
         row.append(stop_reason)
         self.rows.append(row)
         if observation is not None:

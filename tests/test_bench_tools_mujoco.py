@@ -320,8 +320,8 @@ def test_dry_run_table_marks_capped(tmp_path, monkeypatch, capsys):
 def _patched_loader(monkeypatch, motor_id, ctrlrange):
     original = mujoco_to_real.load_fixed_model
 
-    def loader(path, motor_ids):
-        model_path, model, actuators = original(path, motor_ids)
+    def loader(path, motor_ids, variant="ver2"):
+        model_path, model, actuators = original(path, motor_ids, variant)
         model.actuator_ctrlrange[actuators[motor_id]] = ctrlrange
         return model_path, model, actuators
 

@@ -88,6 +88,14 @@ def test_ver3_with_the_block_lifted_holds_all_twelve_at_zero_after_the_legs(modu
     first_tick = [frame[0] for frame in run.control_log[:len(legs) + len(AUX_IDS)]]
     assert first_tick == legs + AUX_IDS
     assert run.limits["preflight"][16] == robonex_can.JOINT_LIMITS_RAD[16]
+    import csv
+    with open(run.path, newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert rows and "left_elbow.pos" in rows[0] and "neck_pitch.commanded" in rows[0]
+    assert all(f"{name}.torque" in rows[0] for name in ("left_shoulder_pitch", "right_wrist_roll", "neck_yaw"))
+    assert any(row["left_elbow.pos"] not in ("", None) for row in rows)
+    assert float(rows[-1]["left_elbow.commanded"]) == 0.0
+    assert list(rows[0])[-1] == "stop_reason"
 
 
 def test_ver3_without_placeholder_consent_is_refused(modules, monkeypatch, tmp_path):
@@ -162,3 +170,27 @@ def test_mujoco_to_real_dry_run_names_the_block_and_the_missing_consent(tmp_path
     out = capsys.readouterr().out
     assert "A real run would stop before enabling" in out
     assert "17 left shoulder roll (RS10P)" in out and "pass --allow-placeholder-limits" in out
+
+
+def test_ver3_identity_bench_dry_run_on_the_ver3_fixed_scene(tmp_path, monkeypatch, capsys):
+    identity = tmp_path / "robot_model"
+    identity.write_text("ver3\n")
+    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
+    assert bench.resolve_variant()[0] == "ver3"
+    assert set(bench.VARIANT_IDS["ver3"]) == set(range(1, 13)) | set(AUX_IDS)
+    assert bench.resolve_motor_ids(["left_elbow", "right_wrist_roll"], "ver3") == [19, 25]
+    assert mujoco_to_real.main(["--motor-id", "legs", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "Robot       : ver3" in out and "Leg limits  : ver3 profile" in out
+    assert "scene_fixed.xml" in out
+    assert "Would enable ID 1–12" in out
+
+
+def test_ver3_fixed_scene_maps_every_motor_to_its_ver3_actuator():
+    path = safety.fixed_model_path("ver3")
+    _, model, actuators = safety.load_fixed_model(path, bench.VARIANT_IDS["ver3"], "ver3")
+    assert sorted(actuators) == sorted(bench.VARIANT_IDS["ver3"])
+    import mujoco
+    assert mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, actuators[20]) == "left_wrist_roll"
+    profile = safety.verify_model_limits(model, actuators, bench.VARIANT_IDS["ver3"], "ver3")
+    assert profile.name == "ver3"
