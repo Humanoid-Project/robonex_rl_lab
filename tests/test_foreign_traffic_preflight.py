@@ -17,6 +17,17 @@ CONTRACT = make_contract()
 LEG_IDS = [JOINT_BY_MODEL_NAME[name].motor_id for name in CONTRACT.joint_order]
 
 
+
+class _NoViewer:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
 def _fake_sysfs(root, channels, counts=(100, 200)):
     for channel in channels:
         statistics = root / channel / "statistics"
@@ -174,6 +185,7 @@ def test_mujoco_to_real_refuses_foreign_traffic_before_opening(tmp_path, monkeyp
     monkeypatch.setattr(mujoco_to_real, "check_foreign_traffic", functools.partial(
         bench.check_foreign_traffic, sys_net=root, sleep=lambda s: _bump(root, channels[0], "tx_packets", 3)))
     monkeypatch.setattr(mujoco_to_real, "open_checked", lambda *a, **k: pytest.fail("a bus was opened"))
+    monkeypatch.setattr(mujoco_to_real, "LocalViewer", _NoViewer)
     assert mujoco_to_real.main([]) == 1
     out = capsys.readouterr().out
     assert "CAN traffic before this program opened the bus" in out and f"{channels[0]}: 6 tx/s" in out

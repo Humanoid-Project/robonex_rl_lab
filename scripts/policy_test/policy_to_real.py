@@ -1769,7 +1769,7 @@ class ReadRecorder:
                 self.arrays.error = f"save failed: {type(error).__name__}: {error}"
 
 
-HELD_FIELDS = ("age_ms", "pos", "vel", "torque", "temp", "fault", "commanded")
+HELD_FIELDS = ("age_ms", "pos", "vel", "torque", "temp", "fault", "mode_status", "commanded")
 
 
 class TelemetryRecorder:
@@ -1899,12 +1899,13 @@ class TelemetryRecorder:
             motor = self.motors.get(motor_id)
             stamp = getattr(motor, "last_feedback_time", None)
             row += [
-                round((sampled_at - stamp) * 1000.0, 3) if stamp else "",
+                round((sampled_at - stamp) * 1000.0, 3) if stamp else float("nan"),
                 _round(getattr(motor, "last_position", None)),
                 _round(getattr(motor, "last_velocity", None)),
                 _round(getattr(motor, "last_torque", None)),
                 _round(getattr(motor, "last_temp", None)),
                 getattr(motor, "last_fault", ""),
+                getattr(motor, "last_mode_status", ""),
                 _round(commands.get(motor_id)),
             ]
         row.append(stop_reason)

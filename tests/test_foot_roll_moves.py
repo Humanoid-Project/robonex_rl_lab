@@ -166,6 +166,7 @@ def test_mujoco_to_real_blocks_a_start_roll_outside_the_band(tmp_path, monkeypat
 
     monkeypatch.setattr(mujoco_to_real, "confirm_hardware", never)
     monkeypatch.setattr(mujoco_to_real, "enable_with_runtime_feedback", never)
+    monkeypatch.setattr(mujoco_to_real, "LocalViewer", _NoViewer)
     assert mujoco_to_real.main([]) == 1
     out = capsys.readouterr().out
     assert "start foot roll" in out and "outside the 12 deg band" in out
@@ -288,6 +289,7 @@ def test_mujoco_to_real_blocks_an_ankle_start_outside_the_command_range(tmp_path
 
     monkeypatch.setattr(mujoco_to_real, "confirm_hardware", never)
     monkeypatch.setattr(mujoco_to_real, "enable_with_runtime_feedback", never)
+    monkeypatch.setattr(mujoco_to_real, "LocalViewer", _NoViewer)
     assert mujoco_to_real.main([]) == 1
     out = capsys.readouterr().out
     assert f"ID {upper} start" in out and "outside the ankle command range" in out
