@@ -92,6 +92,13 @@ def add_placeholder_consent_flag(parser):
     )
 
 
+def motion_gate(motor_ids, allow_placeholder_limits):
+    from robonex_can import refuse_blocked_motors
+
+    refuse_blocked_motors(motor_ids)
+    return placeholder_consent(motor_ids, allow_placeholder_limits)
+
+
 def placeholder_consent(motor_ids, allowed):
     try:
         found = require_placeholder_consent(motor_ids, allowed)

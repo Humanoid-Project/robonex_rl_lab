@@ -60,20 +60,19 @@ class RichImuDriver(FakeImuDriver):
 
 
 def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_overrides=None, real_roll_pairs=False,
-                    recheck_overrides=None, allow_placeholder_limits=True):
+                    recheck_overrides=None, allow_placeholder_limits=True, contract=None):
     import safety
-    from robonex_common.joints import JOINT_BY_MODEL_NAME
 
-    contract = make_contract()
+    contract = contract or make_contract()
     clock = FakeClock()
     monkeypatch.setattr(module, "time", clock)
     FakeSession.instances.clear()
     events = []
     control_log = []
-    motor_ids = [JOINT_BY_MODEL_NAME[name].motor_id for name in contract.joint_order]
-    offsets = {JOINT_BY_MODEL_NAME[name].motor_id: float(contract.action_offsets[i])
-               for i, name in enumerate(contract.joint_order)}
-    held_ids = module.held_motor_ids(contract.robot_model) if module.SETTINGS.hold_head else []
+    motor_ids = [mid for _, mid in module.joint_row_order(contract)]
+    offsets = {mid: float(contract.action_offsets[i]) for i, mid in enumerate(motor_ids)}
+    holds = module.SETTINGS.hold_head or module.always_holds(contract.robot_model)
+    held_ids = module.held_motor_ids(contract.robot_model) if holds else []
     starts = {mid: offsets[mid] + 0.05 for mid in motor_ids}
     starts.update({mid: 0.05 for mid in held_ids})
     starts.update(start_overrides or {})
@@ -464,6 +463,16 @@ def test_full_deploy_holds_the_neck_at_zero_and_brakes_it(modules, monkeypatch, 
     assert held[-1][1] == 0.0 and (held[-1][3], held[-1][4]) == (20.0, 1.0)
     assert any(frame[3] == 0.0 for frame in head)
     assert run.motors[27].stopped
+
+
+def test_neck_hold_uses_the_common_limit_of_id_27(modules, monkeypatch, tmp_path):
+    from dataclasses import replace
+    from robonex_common.joints import MOTOR_LIMITS_BY_ID
+    _, policy_module = modules
+    monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=True))
+    run = run_full_deploy(policy_module, monkeypatch, tmp_path)
+    assert run.error is None
+    assert run.limits["preflight"][27] == tuple(MOTOR_LIMITS_BY_ID[27])
 
 
 def test_head_hold_without_placeholder_consent_is_refused_before_can(modules, monkeypatch, tmp_path):

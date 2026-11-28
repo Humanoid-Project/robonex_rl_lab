@@ -18,7 +18,7 @@ import numpy as np
 from robonex_common.can import drain
 from robonex_common.foot_roll import clip_foot_roll, foot_roll
 from robonex_common.joints import canonical_variant
-from robonex_common.models import ROBOT_MODELS, robot_model
+from robonex_common.models import ROBOT_MODELS, VER3_MODELS, robot_model
 from robonex_common.paths import description_model
 from robonex_common.protocol import (
     COMM_ENABLE,
@@ -175,7 +175,7 @@ def require_robot_model(expected, path=None):
         attached = attached_robot_model(path)
     except ValueError as error:
         raise RuntimeError(f"{error}. Motors will not be enabled.") from None
-    known_names = set(ROBOT_MODELS) | set(ROBOT_VARIANTS.values())
+    known_names = set(ROBOT_MODELS) | set(VER3_MODELS) | set(ROBOT_VARIANTS.values())
     known = ", ".join(sorted(known_names))
     if attached is None:
         raise RuntimeError(

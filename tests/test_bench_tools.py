@@ -193,9 +193,9 @@ def test_joint_probe_idle_stop_respects_variant(tmp_path, monkeypatch, capsys):
                 stopped.add(motor_id)
     finally:
         listener.shutdown()
-    assert stopped - {1} == {2, 3, 4, 5, 6, 21, 22, 23, 24, 25}
+    assert stopped - {1} == {2, 3, 4, 5, 6, 21, 23, 24, 25}
     out = capsys.readouterr().out
-    assert "Stop frame first to the other ver2 motors on can0: 2–6, 21–25" in out
+    assert "Stop frame first to the other ver2 motors on can0: 2–6, 21, 23–25" in out
     assert "Stopped: test stop before enable" in out
 
 
@@ -278,3 +278,18 @@ def test_leg_probe_needs_no_placeholder_consent(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
     joint_probe.run(args)
     assert "placeholder" not in capsys.readouterr().out.lower()
+
+
+@pytest.mark.parametrize("motor_id", [17, 22])
+def test_joint_probe_refuses_a_blocked_rs10p_motor_even_with_consent(motor_id, tmp_path, monkeypatch, capsys):
+    _identity(tmp_path, monkeypatch, "ver2")
+    monkeypatch.setattr(sys, "stdin", _Tty())
+    args = joint_probe.parse_args([
+        "--motor-id", str(motor_id), "--profile", "step", "--robot-model", "ver2",
+        "--output", str(tmp_path / "probe.csv"), "--allow-placeholder-limits",
+    ])
+    monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
+    monkeypatch.setattr(joint_probe, "check_foreign_traffic", _no_hardware)
+    monkeypatch.setattr(builtins, "input", _no_hardware)
+    assert joint_probe.run(args) == 1
+    assert f"{motor_id} " in capsys.readouterr().out

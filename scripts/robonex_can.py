@@ -49,6 +49,22 @@ JOINT_MAP = {joint.motor_id: joint.hardware_name for joint in ALL_MOTORS}
 MOTOR_MODELS = {joint.motor_id: joint.motor_model for joint in ALL_MOTORS}
 MOTOR_ACTUATORS = {joint.motor_id: joint.model_name.removesuffix("_joint") for joint in ALL_MOTORS}
 POLICY_MOTOR_IDS = frozenset(JOINT_BY_ID)
+BLOCKED_MOTOR_IDS = {17: "left shoulder roll (RS10P)", 22: "right shoulder roll (RS10P)"}
+BLOCK_REASON = "blocked until their kp/kd range is settled (user, 2026-11-29); no frame is sent to them"
+
+
+def blocked_motor_problem(motor_ids):
+    found = sorted(set(motor_ids) & set(BLOCKED_MOTOR_IDS))
+    if not found:
+        return None
+    names = ", ".join(f"{motor_id} {BLOCKED_MOTOR_IDS[motor_id]}" for motor_id in found)
+    return f"motor IDs {names} are {BLOCK_REASON}. Motors will not be enabled."
+
+
+def refuse_blocked_motors(motor_ids):
+    problem = blocked_motor_problem(motor_ids)
+    if problem:
+        raise RuntimeError(problem)
 
 
 @lru_cache(maxsize=None)
@@ -74,7 +90,7 @@ def stop_idle_motors(buses, active_ids, host_id=HOST_ID, motor_ids=None):
     for joint in ALL_MOTORS:
         if motor_ids is not None and joint.motor_id not in motor_ids:
             continue
-        if joint.motor_id in active_ids or joint.channel not in buses:
+        if joint.motor_id in active_ids or joint.channel not in buses or joint.motor_id in BLOCKED_MOTOR_IDS:
             continue
         Motor(buses[joint.channel], joint.motor_id, SPECS[joint.motor_model], host_id=host_id).stop()
         stopped.append(joint.motor_id)

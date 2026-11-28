@@ -695,11 +695,6 @@ def test_zero_head_flag(modules, tmp_path):
     assert ptr.Settings().hold_head is False
 
 
-def test_neck_hold_limit_is_74_degrees(modules):
-    ptr = modules[1]
-    assert ptr.HOLD_LIMITS_RAD["neck_pitch_joint"] == pytest.approx(math.radians(74.0))
-
-
 def test_gyro_bias_guard(modules):
     ptr = modules[1]
     ok = SimpleNamespace(x=0.003, y=-0.0137, z=0.004)

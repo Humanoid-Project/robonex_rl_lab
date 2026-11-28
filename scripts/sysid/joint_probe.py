@@ -19,9 +19,9 @@ sys.path.insert(0, str(SCRIPTS_DIR / "sim_to_real"))
 
 from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
 from robonex_common.joints import ALL_MOTORS, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID, VARIANT_MOTOR_IDS
-from robonex_can import DEFAULT_INTERFACE, HOST_ID, JOINT_MAP, stop_idle_motors
+from robonex_can import BLOCKED_MOTOR_IDS, DEFAULT_INTERFACE, HOST_ID, JOINT_MAP, blocked_motor_problem, stop_idle_motors
 from robonex_common.models import robot_model
-from bench import add_placeholder_consent_flag, check_foreign_traffic, format_ids, identity_path, placeholder_consent
+from bench import add_placeholder_consent_flag, check_foreign_traffic, format_ids, identity_path, motion_gate
 from safety import (
     LEG_PROFILE,
     ROBOT_VARIANTS,
@@ -136,6 +136,10 @@ def parse_args(argv=None):
 
 def run(args):
     mid = args.motor_id
+    blocked = blocked_motor_problem([mid])
+    if blocked:
+        print(f"Refused: {blocked}")
+        return 1
     spec = MOTOR_BY_ID[mid]
     kp_full, kd_full = CONTROL_GAINS_BY_JOINT[spec.model_name]
     kp, kd = kp_full * args.gain_scale, kd_full * args.gain_scale
@@ -155,7 +159,8 @@ def run(args):
     print(f"  worst-case PD torque demand {step_torque:.1f} N·m (continuous rating {limit:g} N·m)")
     variant_ids = VARIANT_MOTOR_IDS[args.robot_model]
     idle_ids = [joint.motor_id for joint in ALL_MOTORS
-                if joint.motor_id in variant_ids and joint.channel == spec.channel and joint.motor_id != mid]
+                if joint.motor_id in variant_ids and joint.channel == spec.channel and joint.motor_id != mid
+                and joint.motor_id not in BLOCKED_MOTOR_IDS]
     print("  The robot must hang so that this joint moves freely; all other motors stay disabled.")
     print(f"  Stop frame first to the other {args.robot_model} motors on {spec.channel}: {format_ids(idle_ids)}")
     print("  Ctrl-C brakes and stops. Keep the emergency stop within reach.")
@@ -165,7 +170,7 @@ def run(args):
     status = "completed"
     try:
         require_robot_model(args.robot_model, identity_path())
-        placeholder_consent([mid], args.allow_placeholder_limits)
+        motion_gate([mid], args.allow_placeholder_limits)
         input("Press Enter to enable the motor and start, or Ctrl-C to cancel: ")
         check_foreign_traffic([mid], DEFAULT_INTERFACE, allow=args.allow_foreign_readers)
         buses, motors, hubs = open_hardware([mid], DEFAULT_INTERFACE, HOST_ID)

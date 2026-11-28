@@ -42,7 +42,7 @@ from bench import (
     format_ids,
     identity_path,
     open_checked,
-    placeholder_consent,
+    motion_gate,
     placeholder_ids,
     print_banner,
     print_table,
@@ -518,7 +518,7 @@ def run_session(args, setup, box, receiver):
 
     try:
         try:
-            placeholder_consent(motor_ids, args.allow_placeholder_limits)
+            motion_gate(motor_ids, args.allow_placeholder_limits)
             check_foreign_traffic(motor_ids, args.interface, allow=args.allow_foreign_readers)
             buses, motors, hubs = open_checked(open_hardware, motor_ids, args.interface, args.host_id)
             idle = stop_idle_motors(buses, motor_ids, args.host_id, VARIANT_MOTOR_IDS[args.variant])

@@ -110,7 +110,7 @@ from safety import (
     tilt_reason,
     wrap_to_pi,
 )
-from bench import add_placeholder_consent_flag, check_foreign_traffic, placeholder_consent
+from bench import add_placeholder_consent_flag, check_foreign_traffic, motion_gate
 from gravity_bc import GravityBC
 
 DEG = math.pi / 180.0
@@ -140,11 +140,24 @@ class TeeStream:
 
 
 HOLD_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.model_name == "neck_pitch_joint")
-HOLD_LIMITS_RAD = {"neck_pitch_joint": math.radians(74.0)}
+AUX_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.motor_id not in JOINT_BY_ID)
+
+
+def always_holds(robot_model_name):
+    return bool(robot_model(robot_model_name).hold_joint_pos)
 
 
 def held_motor_ids(robot_model_name):
-    present = set(robot_model(robot_model_name).motor_ids)
+    model = robot_model(robot_model_name)
+    if model.hold_joint_pos:
+        held = sorted(model.hold_joint_pos_by_id())
+        expected = sorted(motor.motor_id for motor in AUX_MOTORS)
+        if held != expected:
+            raise RuntimeError(
+                f"{model.name} holds motor IDs {held}, but every arm and neck motor {expected} must be held"
+            )
+        return held
+    present = set(model.motor_ids)
     return [spec.motor_id for spec in HOLD_MOTORS if spec.motor_id in present]
 
 
@@ -162,7 +175,7 @@ def resolve_gains(scale, ankle_scale=1.0):
         factor = scale * (ankle_scale if "ankle" in name else 1.0)
         kp_by_motor[spec.motor_id] = kp * factor
         kd_by_motor[spec.motor_id] = kd * factor
-    for spec in HOLD_MOTORS:
+    for spec in AUX_MOTORS:
         kp, kd = CONTROL_GAINS_BY_JOINT.get(spec.model_name, (MOTOR_CONTROL_KP, MOTOR_CONTROL_KD))
         kp_by_motor[spec.motor_id] = kp
         kd_by_motor[spec.motor_id] = kd
@@ -2313,13 +2326,18 @@ def run_deploy(policy_path, contract, args):
     command_limits = {motor_id: model_limits[motor_id] for motor_id in motor_ids}
     hard_limits = {motor_id: model_stops[motor_id] for motor_id in motor_ids}
     home_targets = {motor_id: float(contract.action_offsets[index]) for index, (_, motor_id) in enumerate(policy_rows)}
-    hold_ids = held_motor_ids(contract.robot_model) if SETTINGS.hold_head else []
-    for spec in HOLD_MOTORS:
-        if spec.motor_id in hold_ids:
-            limit = HOLD_LIMITS_RAD.get(spec.model_name)
-            hard_limits[spec.motor_id] = (spec.lower, spec.upper) if limit is None else (-limit, limit)
-            command_limits[spec.motor_id] = hard_limits[spec.motor_id]
-            home_targets[spec.motor_id] = 0.0
+    always = always_holds(contract.robot_model)
+    if always and SETTINGS.hold_head:
+        raise RuntimeError(
+            f"{contract.robot_model} always holds its arm and neck motors at their hold pose; run without --zero-head"
+        )
+    hold_ids = held_motor_ids(contract.robot_model) if SETTINGS.hold_head or always else []
+    hold_pose = model.hold_joint_pos_by_id()
+    for motor_id in hold_ids:
+        spec = MOTOR_BY_ID[motor_id]
+        hard_limits[motor_id] = (spec.lower, spec.upper)
+        command_limits[motor_id] = hard_limits[motor_id]
+        home_targets[motor_id] = float(hold_pose.get(motor_id, 0.0))
     control_ids = motor_ids + hold_ids
     hold_targets = {motor_id: home_targets[motor_id] for motor_id in hold_ids}
 
@@ -2344,7 +2362,7 @@ def run_deploy(policy_path, contract, args):
     exit_text = "completed"
     fresh = None
     try:
-        placeholder_consent(control_ids, getattr(args, "allow_placeholder_limits", False))
+        motion_gate(control_ids, getattr(args, "allow_placeholder_limits", False))
         check_foreign_traffic(control_ids, SETTINGS.interface, allow=getattr(args, "allow_foreign_readers", False))
         buses, motors, hubs = open_hardware(control_ids, SETTINGS.interface, SETTINGS.host_id)
         idle = stop_idle_motors(buses, control_ids, SETTINGS.host_id)
@@ -2403,15 +2421,15 @@ def run_deploy(policy_path, contract, args):
             print(
                 f"      {model_names[motor_id]:22s} kp {ENABLE_KP[motor_id]:6.1f}  kd {ENABLE_KD[motor_id]:5.2f}"
             )
-        for spec in HOLD_MOTORS:
-            if spec.motor_id in hold_ids:
-                print(
-                    f"      {model_names[spec.motor_id]:22s} kp {ENABLE_KP[spec.motor_id]:6.1f}  kd {ENABLE_KD[spec.motor_id]:5.2f}"
-                    "  (held at 0 rad, not a policy joint)"
-                )
+        for motor_id in hold_ids:
+            print(
+                f"      {model_names[motor_id]:22s} kp {ENABLE_KP[motor_id]:6.1f}  kd {ENABLE_KD[motor_id]:5.2f}"
+                f"  (held at {math.degrees(home_targets[motor_id]):+.0f} deg, not a policy joint)"
+            )
         print(f"  motor IDs   : {sorted(motor_ids)}")
         if hold_ids:
-            print(f"  held at 0   : {sorted(hold_ids)}  (--zero-head)")
+            source = f"{contract.robot_model} hold pose" if always else "--zero-head"
+            print(f"  held        : {sorted(hold_ids)}  ({source}; frames sent after the leg frames)")
         print(f"  tilt stop   : {SETTINGS.max_tilt_deg:g} deg from vertical")
         print("  The robot must hang on the stand or be held; this tool cannot catch a fall.")
         print("  Keep the emergency stop within reach.")
@@ -2443,7 +2461,7 @@ def run_deploy(policy_path, contract, args):
         joints = RuntimeJointSource(motors, hubs)
         commander = TargetCommander(motors, starts, SETTINGS)
         if getattr(args, "fresh_feedback", False):
-            fresh = FreshFeedback(motors, hubs)  # before approach_pose: its last frame fills the cache
+            fresh = FreshFeedback({motor_id: motors[motor_id] for motor_id in motor_ids}, hubs)  # before approach_pose: its last frame fills the cache
         if phases is not None:
             phases.record("enabled", commander.commands)
         approach_started = time.monotonic()
@@ -2810,7 +2828,8 @@ def parse_args(argv=None):
         help=(
             f"Also enable the neck motor (ID {', '.join(str(spec.motor_id) for spec in HOLD_MOTORS)}) "
             "with fixed gains (kp 20, kd 1, not scaled by --gain-scale), move it "
-            "slowly to 0 rad with the legs and hold it there for the whole run (not a policy joint; limit +-74 deg). "
+            "slowly to 0 rad with the legs and hold it there for the whole run (not a policy joint; robonex-common's "
+            "neck pitch limit). ver3 policies always hold the arms and neck, so this flag is refused there. "
             "Default: the neck is not opened and no frame is sent to it"
         ),
     )

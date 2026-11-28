@@ -23,6 +23,7 @@ from robonex_can import (
     JOINT_LIMITS_RAD,
     JOINT_MAP,
     MOTOR_MODELS,
+    blocked_motor_problem,
     channel_for_id,
     clamp,
 )
@@ -82,6 +83,9 @@ def validate_args(args):
     unknown = [motor_id for motor_id in motor_ids if motor_id not in MOTOR_MODELS]
     if unknown:
         problems.append(f"Unsupported motor ID: {unknown}")
+    blocked = blocked_motor_problem(motor_ids)
+    if blocked:
+        problems.append(blocked)
     return motor_ids, problems
 
 
