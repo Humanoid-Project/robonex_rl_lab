@@ -21,6 +21,7 @@ _bus_map.cache_clear()
 DEPLOY = Path(__file__).resolve().parents[1]
 
 import bench
+import robonex_can
 import safety
 import mujoco_to_real
 import real_to_mujoco
@@ -292,4 +293,4 @@ def test_joint_probe_refuses_a_blocked_rs10p_motor_even_with_consent(motor_id, t
     monkeypatch.setattr(joint_probe, "check_foreign_traffic", _no_hardware)
     monkeypatch.setattr(builtins, "input", _no_hardware)
     assert joint_probe.run(args) == 1
-    assert f"{motor_id} " in capsys.readouterr().out
+    assert f"{motor_id} {robonex_can.BLOCKED_MOTOR_IDS[motor_id]}" in capsys.readouterr().out

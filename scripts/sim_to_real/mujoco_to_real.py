@@ -28,7 +28,7 @@ from robonex_can import (
     stop_idle_motors,
 )
 
-from robonex_can import MOTOR_MODELS
+from robonex_can import MOTOR_MODELS, blocked_motor_problem
 from robonex_common.joints import MOTOR_BY_ID, VARIANT_MOTOR_IDS
 from bench import (
     ROBOT_VARIANTS,
@@ -193,6 +193,12 @@ def dry_run_report(args, motor_ids, model_path, hard_limits, actuator_ids, cappe
     print(f"  targets     : {target_source_text(args)}")
     print_motor_table(args, motor_ids, hard_limits, actuator_ids, capped)
     blockers = channel_problems(motor_ids, args.interface)
+    blocked = blocked_motor_problem(motor_ids)
+    if blocked:
+        blockers.append(blocked)
+    placeholders = placeholder_ids(motor_ids)
+    if placeholders and not args.allow_placeholder_limits:
+        blockers.append(f"motor IDs {format_ids(placeholders)} have placeholder limits: pass --allow-placeholder-limits")
     if attached_robot_model(identity_path()) is None:
         blockers.append(f"no robot identity file at {identity_path()} (variant came from --robot)")
     if blockers:
@@ -518,7 +524,6 @@ def run_session(args, setup, box, receiver):
 
     try:
         try:
-            motion_gate(motor_ids, args.allow_placeholder_limits)
             check_foreign_traffic(motor_ids, args.interface, allow=args.allow_foreign_readers)
             buses, motors, hubs = open_checked(open_hardware, motor_ids, args.interface, args.host_id)
             idle = stop_idle_motors(buses, motor_ids, args.host_id, VARIANT_MOTOR_IDS[args.variant])
@@ -614,6 +619,7 @@ def run(args):
         dry_run_report(args, motor_ids, model_path, hard_limits, actuator_ids, capped)
         return
     require_robot_model(args.variant, identity_path())
+    motion_gate(motor_ids, args.allow_placeholder_limits)
     data = mujoco.MjData(model)
     data.ctrl[:] = 0.0
     mujoco.mj_forward(model, data)

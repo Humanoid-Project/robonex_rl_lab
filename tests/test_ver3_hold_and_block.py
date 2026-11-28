@@ -138,6 +138,7 @@ def test_mujoco_to_real_refuses_a_blocked_motor_before_can(consent, tmp_path, mo
 
     monkeypatch.setattr(mujoco_to_real, "check_foreign_traffic", never)
     monkeypatch.setattr(mujoco_to_real, "open_checked", never)
+    monkeypatch.setattr(mujoco_to_real, "LocalViewer", never)
     assert mujoco_to_real.main([]) == 1
     assert "17 left shoulder roll (RS10P)" in capsys.readouterr().out
 
@@ -151,3 +152,13 @@ def test_identity_accepts_ver3_and_refuses_crossed_models(tmp_path):
     path.write_text("ver2\n")
     with pytest.raises(RuntimeError, match="this run is for ver3"):
         safety.require_robot_model("ver3", path)
+
+
+def test_mujoco_to_real_dry_run_names_the_block_and_the_missing_consent(tmp_path, monkeypatch, capsys):
+    identity = tmp_path / "robot_model"
+    identity.write_text("ver2\n")
+    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
+    assert mujoco_to_real.main(["--motor-id", "1", "16", "17", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "A real run would stop before enabling" in out
+    assert "17 left shoulder roll (RS10P)" in out and "pass --allow-placeholder-limits" in out

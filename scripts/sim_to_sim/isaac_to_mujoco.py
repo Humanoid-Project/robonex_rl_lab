@@ -81,7 +81,11 @@ def quaternion_to_rpy(quaternion):
     return roll, pitch, yaw
 
 
-FOOT_BODIES = {"ver2": ("l_foot", "r_foot"), "ver3": ("left_ankle_pitch_link", "right_ankle_pitch_link")}
+FOOT_BODIES = {
+    "ver2": ("l_foot", "r_foot"),
+    "ver2_edu": ("l_foot", "r_foot"),
+    "ver3": ("left_ankle_pitch_link", "right_ankle_pitch_link"),
+}
 
 
 class PolicyAdapter:
@@ -157,7 +161,9 @@ class PolicyAdapter:
         if not np.allclose(home_positions, self.default_positions, rtol=0.0, atol=1.0e-8):
             raise RuntimeError("MuJoCo home keyframe does not match the policy action offsets")
         self.floor_geom_id = required_id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
-        left_foot, right_foot = FOOT_BODIES.get(self.profile.name, FOOT_BODIES["ver2"])
+        if self.profile.name not in FOOT_BODIES:
+            raise RuntimeError(f"No foot bodies known for robot model {self.profile.name}")
+        left_foot, right_foot = FOOT_BODIES[self.profile.name]
         self.left_foot_body_id = required_id(model, mujoco.mjtObj.mjOBJ_BODY, left_foot)
         self.right_foot_body_id = required_id(model, mujoco.mjtObj.mjOBJ_BODY, right_foot)
         self.pipeline = ActionPipeline(contract)

@@ -2295,8 +2295,8 @@ def start_state_check(motors, hard_limits, command_limits, roll_pairs, roll, hol
     blocking += hold_start_blocks(measured, hold_targets, SETTINGS.hold_start_window_deg * DEG)
     if blocking and any(line.startswith(f"ID {motor_id} ") for line in blocking for motor_id in hold_targets):
         blocking.append(
-            f"held head motor(s) {sorted(hold_targets)}: move the head by hand into its range, "
-            "or run without --zero-head to leave it unpowered"
+            f"held motor(s) {sorted(hold_targets)}: move them by hand to their hold pose before the start "
+            "(a ver2 run can instead drop --zero-head to leave the neck unpowered)"
         )
     return measured, blocking
 

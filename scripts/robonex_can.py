@@ -21,7 +21,7 @@ from robonex_common.protocol import (
 
 COMMON_PIN = "v2.7.0"
 COMMON_MIN = (2, 7, 0)
-COMMON_BELOW = (3, 0, 0)
+COMMON_BELOW = (2, 8, 0)
 
 
 def common_version_problem(version):
@@ -32,7 +32,8 @@ def common_version_problem(version):
     if parts is not None and len(parts) == 3 and COMMON_MIN <= parts < COMMON_BELOW:
         return None
     return (
-        f"robonex-deploy needs robonex-common >= 2.7.0 and < 3.0.0 (pinned {COMMON_PIN} in requirements.txt), "
+        f"robonex-deploy needs robonex-common >= 2.7.0 and < 2.8.0 (pinned {COMMON_PIN} in requirements.txt; "
+        f"a newer common changes limits and must be re-pinned and re-tested first), "
         f"but robonex-common {version} is installed ({robonex_common.__file__}); check out {COMMON_PIN} there first"
     )
 

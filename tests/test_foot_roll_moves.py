@@ -293,6 +293,17 @@ def test_mujoco_to_real_blocks_an_ankle_start_outside_the_command_range(tmp_path
     assert f"ID {upper} start" in out and "outside the ankle command range" in out
 
 
+class _NoViewer:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+
 @pytest.mark.parametrize("consent", [False, True])
 def test_mujoco_to_real_aux_motor_needs_placeholder_consent_before_can(consent, tmp_path, monkeypatch, capsys):
     identity = tmp_path / "robot_model"
@@ -312,6 +323,7 @@ def test_mujoco_to_real_aux_motor_needs_placeholder_consent_before_can(consent, 
 
     monkeypatch.setattr(mujoco_to_real, "check_foreign_traffic", foreign)
     monkeypatch.setattr(mujoco_to_real, "open_checked", never)
+    monkeypatch.setattr(mujoco_to_real, "LocalViewer", _NoViewer)
     assert mujoco_to_real.main([]) == 1
     out = capsys.readouterr().out
     if consent:
