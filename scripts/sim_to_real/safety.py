@@ -17,7 +17,6 @@ import mujoco
 import numpy as np
 from robonex_common.can import drain
 from robonex_common.foot_roll import clip_foot_roll, foot_roll
-from robonex_common.joints import JOINT_BY_MODEL_NAME
 from robonex_common.joints import canonical_variant
 from robonex_common.models import ROBOT_MODELS, robot_model
 from robonex_common.paths import description_model
@@ -204,7 +203,7 @@ def roll_pairs_for(profile, motor_ids):
         return []
     pairs = []
     for upper, lower, sign in profile.foot_roll.pairs:
-        upper_id, lower_id = JOINT_BY_MODEL_NAME[upper].motor_id, JOINT_BY_MODEL_NAME[lower].motor_id
+        upper_id, lower_id = profile.motor_id_for(upper), profile.motor_id_for(lower)
         selected = (upper_id in motor_ids, lower_id in motor_ids)
         if any(selected) and not all(selected):
             raise RuntimeError(

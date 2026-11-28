@@ -18,7 +18,8 @@ try:
 except ImportError as error:
     raise SystemExit(f"Missing required package: {error}")
 
-from robonex_common.joints import PASSIVE_CLOSED_LOOP_JOINTS
+from robonex_common.actuators import control_gains
+from robonex_common.models import robot_model
 from robonex_common.policy import (
     PolicyContract,
     mujoco_bundle_sha256,
@@ -38,7 +39,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import robonex_common
 from robonex_common.paths import DESCRIPTION_REPO_NAMES, description_model, git_commit, resolve_repo
 from sim_to_real.safety import AxisLimiter
-from robonex_common.joints import JOINT_BY_MODEL_NAME
+from robonex_common.joints import MOTOR_BY_ID
+from robonex_can import motor_ids_by_name
 
 SLEW_MAX_SPEED = 6.0
 SLEW_MAX_ACCEL = 120.0
@@ -79,6 +81,9 @@ def quaternion_to_rpy(quaternion):
     return roll, pitch, yaw
 
 
+FOOT_BODIES = {"ver2": ("l_foot", "r_foot"), "ver3": ("left_ankle_pitch_link", "right_ankle_pitch_link")}
+
+
 class PolicyAdapter:
     def __init__(self, model, policy_path, contract):
         self.model = model
@@ -108,10 +113,34 @@ class PolicyAdapter:
                 raise RuntimeError(f"Expected one actuator for {name}: {matches.tolist()}")
             actuator_ids.append(int(matches[0]))
         self.actuator_ids = np.array(actuator_ids, dtype=np.int32)
-        if model.nu != 12 or set(self.actuator_ids.tolist()) != set(range(model.nu)):
-            raise RuntimeError(f"The 12 motor actuators do not match the policy joints: nu={model.nu}")
+        self.profile = robot_model(contract.robot_model)
+        gains = control_gains(self.profile.name)
+        hold_names = sorted(self.profile.hold_joint_pos)
+        hold_actuator_ids = []
+        for name in hold_names:
+            joint_id = required_id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
+            matches = np.flatnonzero(model.actuator_trnid[:, 0] == joint_id)
+            if matches.size != 1:
+                raise RuntimeError(f"Expected one actuator for the held joint {name}: {matches.tolist()}")
+            actuator_id = int(matches[0])
+            kp, kd = gains[name]
+            got = (float(model.actuator_gainprm[actuator_id, 0]), float(model.actuator_biasprm[actuator_id, 1]),
+                   float(model.actuator_biasprm[actuator_id, 2]))
+            if not np.allclose(got, (kp, -kp, -kd), rtol=0.0, atol=1.0e-9):
+                raise RuntimeError(f"Held joint {name}: MuJoCo PD {got} differs from robonex-common kp {kp} kd {kd}")
+            hold_actuator_ids.append(actuator_id)
+        self.hold_names = tuple(hold_names)
+        self.hold_actuator_ids = np.array(hold_actuator_ids, dtype=np.int32)
+        self.hold_targets = np.array([self.profile.hold_joint_pos[name] for name in hold_names], dtype=np.float64)
+        driven = set(self.actuator_ids.tolist()) | set(hold_actuator_ids)
+        expected = len(self.joint_names) + len(hold_names)
+        if model.nu != expected or len(driven) != expected or driven != set(range(model.nu)):
+            raise RuntimeError(
+                f"The motor actuators do not match {len(self.joint_names)} policy joints and {len(hold_names)} "
+                f"held joints of {self.profile.name}: nu={model.nu}"
+            )
         passive_actuators = []
-        for name in PASSIVE_CLOSED_LOOP_JOINTS:
+        for name in self.profile.passive_joints:
             joint_id = required_id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
             matches = np.flatnonzero(model.actuator_trnid[:, 0] == joint_id)
             if matches.size:
@@ -128,8 +157,9 @@ class PolicyAdapter:
         if not np.allclose(home_positions, self.default_positions, rtol=0.0, atol=1.0e-8):
             raise RuntimeError("MuJoCo home keyframe does not match the policy action offsets")
         self.floor_geom_id = required_id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
-        self.left_foot_body_id = required_id(model, mujoco.mjtObj.mjOBJ_BODY, "l_foot")
-        self.right_foot_body_id = required_id(model, mujoco.mjtObj.mjOBJ_BODY, "r_foot")
+        left_foot, right_foot = FOOT_BODIES.get(self.profile.name, FOOT_BODIES["ver2"])
+        self.left_foot_body_id = required_id(model, mujoco.mjtObj.mjOBJ_BODY, left_foot)
+        self.right_foot_body_id = required_id(model, mujoco.mjtObj.mjOBJ_BODY, right_foot)
         self.pipeline = ActionPipeline(contract)
         self.last_action = np.zeros(12, dtype=np.float32)
         self.velocity_command = np.zeros(3, dtype=np.float32)
@@ -197,6 +227,7 @@ class PolicyAdapter:
         except ValueError as error:
             raise RuntimeError(str(error)) from error
         data.ctrl[self.actuator_ids] = targets
+        data.ctrl[self.hold_actuator_ids] = self.hold_targets
         self.last_action[:] = clipped
         self.gait_step += 1
         return observation, clipped.copy(), targets.copy()
@@ -435,8 +466,9 @@ JOINT_FRICTION_MODELS = ("rs02", "rs03")
 
 def apply_joint_friction(model, adapter, levels):
     applied = {}
+    ids = motor_ids_by_name(adapter.contract.robot_model)
     for name, dof in zip(adapter.joint_names, adapter.dof_addresses):
-        motor = JOINT_BY_MODEL_NAME[name].motor_model
+        motor = MOTOR_BY_ID[ids[name]].motor_model
         model.dof_frictionloss[dof] = levels[motor]
         applied[name] = float(levels[motor])
     return applied

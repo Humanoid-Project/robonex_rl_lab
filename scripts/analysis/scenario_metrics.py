@@ -18,6 +18,16 @@ STANDSTILL_TORQUE = {"hip_yaw": 6.0, "ankle_upper": 6.0, "ankle_lower": 6.0,
 SPINNING_TORQUE = {"hip_yaw": 6.0, "ankle_upper": 6.0, "ankle_lower": 6.0,
                    "hip_pitch": 20.0, "hip_roll": 20.0, "knee_pitch": 20.0}
 
+SIDE_PREFIXES = {"l_": "left_", "r_": "right_"}
+
+
+def joint_column(columns, joint):
+    side = joint[:2]
+    for name in (joint, SIDE_PREFIXES[side] + joint[2:]):
+        if f"{name}.pos" in columns or f"{name}.torque" in columns:
+            return name
+    return joint
+
 
 def load(path):
     with open(path, newline="") as handle:
@@ -118,7 +128,8 @@ def segment_metrics(columns, kind, index):
     }
     target_key = "commanded" if kind == "hardware" else "target"
     tracking, torque = {}, {}
-    for joint in JOINTS:
+    for short in JOINTS:
+        joint = joint_column(columns, short)
         pos = columns.get(f"{joint}.pos")
         target = columns.get(f"{joint}.{target_key}")
         if pos is not None and target is not None:
@@ -130,7 +141,7 @@ def segment_metrics(columns, kind, index):
             tracking[joint] = float(np.degrees(rms(error)))
         tau = columns.get(f"{joint}.torque")
         if tau is not None:
-            kind_name = joint[2:]
+            kind_name = short[2:]
             values = np.abs(tau[index])
             torque[joint] = {"rms_nm": rms(tau[index]), "max_nm": float(np.max(values)),
                              "above_standstill_rating_frac": float(np.mean(values > STANDSTILL_TORQUE[kind_name])),

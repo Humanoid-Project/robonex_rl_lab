@@ -1,8 +1,11 @@
+from functools import lru_cache
+
 import robonex_common
 from robonex_common.can import FeedbackHub, Motor
 from robonex_common.joints import ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
 from robonex_common.joints import channel_for_motor_id as channel_for_id
 from robonex_common.limits import DEFAULT_LIMIT_MARGIN_RAD, exceeds_joint_limit, joint_limit_for
+from robonex_common.models import robot_model
 from robonex_common.motors import MOTOR_CONTROL_KD, MOTOR_CONTROL_KP, MOTOR_SPECS
 from robonex_common.protocol import (
     DEFAULT_INTERFACE,
@@ -46,6 +49,23 @@ JOINT_MAP = {joint.motor_id: joint.hardware_name for joint in ALL_MOTORS}
 MOTOR_MODELS = {joint.motor_id: joint.motor_model for joint in ALL_MOTORS}
 MOTOR_ACTUATORS = {joint.motor_id: joint.model_name.removesuffix("_joint") for joint in ALL_MOTORS}
 POLICY_MOTOR_IDS = frozenset(JOINT_BY_ID)
+
+
+@lru_cache(maxsize=None)
+def _model_names(model_name):
+    return tuple(sorted(robot_model(model_name).names_by_id.items()))
+
+
+def joint_names_by_id(model_name):
+    return dict(_model_names(model_name))
+
+
+def motor_ids_by_name(model_name):
+    return {name: motor_id for motor_id, name in _model_names(model_name)}
+
+
+def actuator_names_by_id(model_name):
+    return {motor_id: name.removesuffix("_joint") for motor_id, name in _model_names(model_name)}
 
 
 def stop_idle_motors(buses, active_ids, host_id=HOST_ID, motor_ids=None):

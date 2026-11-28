@@ -61,6 +61,8 @@ from robonex_can import (
     Motor,
     SPECS,
     clamp,
+    joint_names_by_id,
+    motor_ids_by_name,
 )
 import robonex_common
 from robonex_common.imu import DEFAULT_IMU_BAUDRATE, DEFAULT_IMU_PORT, MOUNT_ROLL_DEG
@@ -215,7 +217,8 @@ ENABLE_KP, ENABLE_KD = resolve_gains(SETTINGS.gain_scale)
 
 
 def joint_row_order(contract):
-    return [(name, JOINT_BY_MODEL_NAME[name].motor_id) for name in contract.joint_order]
+    ids = motor_ids_by_name(contract.robot_model)
+    return [(name, ids[name]) for name in contract.joint_order]
 
 
 def roll_reprojector(pipeline, motor_ids):
@@ -883,7 +886,7 @@ class PolicyRunner:
             raise RuntimeError(f"Policy output size does not match the manifest: {outputs[0].shape}")
         self.input_name = inputs[0].name
         self.output_name = outputs[0].name
-        self.motor_ids = [JOINT_BY_MODEL_NAME[name].motor_id for name in contract.joint_order]
+        self.motor_ids = [motor_id for _, motor_id in joint_row_order(contract)]
         self.offsets = np.asarray(contract.action_offsets, dtype=np.float32)
         self.last_action = np.zeros(contract.action_size, dtype=np.float32)
         self.velocity_command = np.zeros(3, dtype=np.float32)
@@ -1445,6 +1448,7 @@ def format_joint_table(contract, positions, velocities, commands, motors=None):
 
 def format_held_lines(contract, motors, commands):
     policy_ids = {motor_id for _, motor_id in joint_row_order(contract)}
+    names = joint_names_by_id(contract.robot_model)
     lines = []
     for motor_id in sorted(motors):
         if motor_id in policy_ids:
@@ -1453,10 +1457,10 @@ def format_held_lines(contract, motors, commands):
         position = motor.last_position
         command = commands.get(motor_id)
         if position is None or command is None:
-            lines.append(f"  {motor_id:>3}  {MOTOR_BY_ID[motor_id].model_name:<20}  held at 0  (no feedback)")
+            lines.append(f"  {motor_id:>3}  {names.get(motor_id, MOTOR_BY_ID[motor_id].model_name):<20}  held at 0  (no feedback)")
             continue
         lines.append(
-            f"  {motor_id:>3}  {MOTOR_BY_ID[motor_id].model_name:<20}  "
+            f"  {motor_id:>3}  {names.get(motor_id, MOTOR_BY_ID[motor_id].model_name):<20}  "
             f"{math.degrees(position):+8.2f}d  {math.degrees(command):+8.2f}d  "
             f"{math.degrees(position - command):+7.2f}d  {motor.last_velocity:+8.3f}  "
             f"{motor.last_torque:+7.2f}        {motor.last_temp:5.1f}C  (held)"
@@ -2300,16 +2304,15 @@ def run_deploy(policy_path, contract, args):
     runner.velocity_command[:] = (args.vx, args.vy, args.wz)
     imu = ImuSource(SETTINGS, notes)
 
-    motor_ids = [JOINT_BY_MODEL_NAME[name].motor_id for name in contract.joint_order]
+    policy_rows = joint_row_order(contract)
+    motor_ids = [motor_id for _, motor_id in policy_rows]
     model = robot_model(contract.robot_model)
+    model_names = joint_names_by_id(contract.robot_model)
     model_limits = model.joint_limits_by_id()
     model_stops = model.stop_limits_by_id()
     command_limits = {motor_id: model_limits[motor_id] for motor_id in motor_ids}
     hard_limits = {motor_id: model_stops[motor_id] for motor_id in motor_ids}
-    home_targets = {
-        JOINT_BY_MODEL_NAME[name].motor_id: float(contract.action_offsets[index])
-        for index, name in enumerate(contract.joint_order)
-    }
+    home_targets = {motor_id: float(contract.action_offsets[index]) for index, (_, motor_id) in enumerate(policy_rows)}
     hold_ids = held_motor_ids(contract.robot_model) if SETTINGS.hold_head else []
     for spec in HOLD_MOTORS:
         if spec.motor_id in hold_ids:
@@ -2396,14 +2399,14 @@ def run_deploy(policy_path, contract, args):
         print(f"  gain scale  : {SETTINGS.gain_scale:g}  (1.0 = the gains the policy was trained at)")
         if SETTINGS.ankle_gain_scale != 1.0:
             print(f"  ankle gains : x{SETTINGS.ankle_gain_scale:g} on the four ankle motors (the policy was trained at x1)")
-        for name, spec in JOINT_BY_MODEL_NAME.items():
+        for motor_id in sorted(motor_ids):
             print(
-                f"      {name:22s} kp {ENABLE_KP[spec.motor_id]:6.1f}  kd {ENABLE_KD[spec.motor_id]:5.2f}"
+                f"      {model_names[motor_id]:22s} kp {ENABLE_KP[motor_id]:6.1f}  kd {ENABLE_KD[motor_id]:5.2f}"
             )
         for spec in HOLD_MOTORS:
             if spec.motor_id in hold_ids:
                 print(
-                    f"      {spec.model_name:22s} kp {ENABLE_KP[spec.motor_id]:6.1f}  kd {ENABLE_KD[spec.motor_id]:5.2f}"
+                    f"      {model_names[spec.motor_id]:22s} kp {ENABLE_KP[spec.motor_id]:6.1f}  kd {ENABLE_KD[spec.motor_id]:5.2f}"
                     "  (held at 0 rad, not a policy joint)"
                 )
         print(f"  motor IDs   : {sorted(motor_ids)}")
