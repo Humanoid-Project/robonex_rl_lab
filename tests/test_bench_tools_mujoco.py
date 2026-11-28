@@ -53,14 +53,7 @@ def _limit_text(mid):
 
 
 def _expected_placeholders(motor_ids):
-    found = []
-    for mid in motor_ids:
-        if mid in bench.LEG_MOTOR_IDS:
-            continue
-        lower, upper = MOTOR_LIMITS_BY_ID[mid]
-        if any(math.isclose(lower, -math.radians(d), abs_tol=1e-5) and math.isclose(upper, math.radians(d), abs_tol=1e-5)
-               for d in (30.0, 45.0)):
-            found.append(mid)
+    found = [mid for mid in motor_ids if 16 <= mid <= 27]
     return found
 
 
@@ -110,7 +103,7 @@ def test_dry_run_all_banner(variant, tmp_path, monkeypatch, capsys):
         assert "Not in sim" not in out and "WARNING" not in out
     placeholders = _expected_placeholders(ids)
     if placeholders:
-        assert f"PLACEHOLDER : limits of ID {fmt(placeholders)} equal the common placeholder values" in out
+        assert f"PLACEHOLDER : limits of ID {fmt(placeholders)} are placeholders in robonex-common (not measured)" in out
     else:
         assert "PLACEHOLDER" not in out
     rows = _rows(out, "Dry run:")
@@ -143,8 +136,8 @@ def test_dry_run_head_name_and_hex_edu(tmp_path, monkeypatch, capsys):
     assert "Would enable ID 1, 4, 26–27 after" in out
     rows = _rows(out, "Dry run:")
     assert sorted(rows) == [1, 4, 26, 27]
-    assert "neck_pitch" in rows[26] and "rs05" in rows[26] and _limit_text(26) in rows[26]
-    assert "neck_yaw" in rows[27] and "rs05" in rows[27] and _limit_text(27) in rows[27]
+    assert "neck_yaw" in rows[26] and "rs05" in rows[26] and _limit_text(26) in rows[26]
+    assert "neck_pitch" in rows[27] and "rs05" in rows[27] and _limit_text(27) in rows[27]
     assert "not in sim" in rows[26] and "not in sim" in rows[27]
     assert "not in sim" not in rows[1] + rows[4]
 
@@ -292,7 +285,7 @@ def test_gain_table_covers_every_motor(monkeypatch):
     monkeypatch.setattr(bench, "CONTROL_GAINS_BY_JOINT", partial)
     with pytest.raises(RuntimeError) as info:
         bench.check_gain_table()
-    assert "robonex-common has no gain entry for motor ID 26" in str(info.value)
+    assert "robonex-common has no gain entry for motor ID 27" in str(info.value)
 
 
 def test_bench_gains_and_cap():

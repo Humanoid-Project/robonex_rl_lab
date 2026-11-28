@@ -181,7 +181,7 @@ Drives ONE motor of a hung robot around its current position and logs feedback a
 python3 scripts/sysid/joint_probe.py --motor-id 1 --robot-model ver2 --profile step --amplitude 0.05
 python3 scripts/sysid/joint_probe.py --motor-id 1 --robot-model ver2 --profile triangle --amplitude 0.05 --period 10 --duration 30
 python3 scripts/sysid/joint_probe.py --motor-id 1 --robot-model ver2 --profile chirp --amplitude 0.03 --f0 0.2 --f1 5 --duration 40
-python3 scripts/sysid/joint_probe.py --motor-id 26 --robot-model ver2 --profile step --amplitude 0.05
+python3 scripts/sysid/joint_probe.py --motor-id 27 --robot-model ver2 --profile step --amplitude 0.05 --allow-placeholder-limits
 ```
 
 <br>
@@ -212,9 +212,9 @@ The variant comes from `~/.config/robonex/robot_model`; CAN channels from `~/.co
 | `13`–`15` | reserved | `waist` | - | - |
 | `16`–`20` | `left_shoulder_pitch`, `left_shoulder_roll`, `left_shoulder_yaw`, `left_elbow`, `left_wrist_yaw` | `left_arm` | rs02, rs10p, rs00, rs00, rs05 | `can2` |
 | `21`–`25` | `right_shoulder_pitch`, `right_shoulder_roll`, `right_shoulder_yaw`, `right_elbow`, `right_wrist_yaw` | `right_arm` | rs02, rs10p, rs00, rs00, rs05 | `can3` |
-| `26`–`27` | `neck_pitch`, `neck_yaw` (`28` reserved) | `head` | rs05 | `can4` |
+| `26`–`27` | `neck_yaw`, `neck_pitch` (`28` reserved) | `head` | rs05 | `can4` |
 
-One robot model, `ver2` (all IDs above); an identity file that still says `ver2_edu` is read as `ver2`. Head pitch ±73°, shoulder pitch (16, 21) ±100°; the other arm and neck-yaw limits (±45° / ±30°) are PLACEHOLDERs until measured. PLACEHOLDER gains: head kp 20 / kd 1, arm kp 40 / kd 2, wrist kp 10 / kd 0.5. Motors without a MuJoCo actuator (`16`–`27`) show `not in sim`.
+One robot model, `ver2` (all IDs above); an identity file that still says `ver2_edu` is read as `ver2`. Every arm and head limit (`16`–`27`: head pitch ±73°, shoulder pitch ±100°, other arm ±45°, neck yaw ±30°) is a PLACEHOLDER until measured; a tool that enables any of them needs `--allow-placeholder-limits`. PLACEHOLDER gains: head kp 20 / kd 1, arm kp 40 / kd 2, wrist kp 10 / kd 0.5. Motors without a MuJoCo actuator (`16`–`27`) show `not in sim`.
 
 ### `mujoco_to_real.py`
 

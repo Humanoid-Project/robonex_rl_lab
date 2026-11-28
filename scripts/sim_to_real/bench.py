@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import math
-import os
 from pathlib import Path
 import time
 
 import can
 from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
 from robonex_common.buses import bus_map_path
+from robonex_common.identity import ROBOT_IDENTITY_ENV, ROBOT_IDENTITY_FILE, identity_path, read_identity
 from robonex_common.joints import (
     ACTUATED_JOINTS,
     ALL_MOTORS,
@@ -16,10 +16,14 @@ from robonex_common.joints import (
     VARIANT_MOTOR_IDS,
     canonical_variant,
 )
+from robonex_common.limits import (
+    PLACEHOLDER_CONSENT_FLAG,
+    PlaceholderLimitError,
+    placeholder_motor_ids,
+    require_placeholder_consent,
+)
 from robonex_common.motors import MOTOR_SPECS
 
-ROBOT_IDENTITY_ENV = "ROBONEX_ROBOT_MODEL_FILE"
-ROBOT_IDENTITY_FILE = Path.home() / ".config" / "robonex" / "robot_model"
 ROBOT_VARIANTS = {**{name: name for name in VARIANT_MOTOR_IDS}, "edu": "ver2", **LEGACY_VARIANT_NAMES}
 RETIRED_ROBOT_MODELS = ("ver2_pro", "ver2_max", "pro", "max")
 RETIRED_NOTE = "retired: the Ver.2 robot is now one model, ver2"
@@ -35,27 +39,14 @@ MOTOR_BY_NAME = {
     for joint in ALL_MOTORS
     for name in (joint.hardware_name, joint.model_name, joint.model_name.removesuffix("_joint"))
 }
-PLACEHOLDER_LIMITS_DEG = (30.0, 45.0)
 SYS_NET = Path("/sys/class/net")
 CAN_BITRATE = 1000000
 FOREIGN_TRAFFIC_WAIT_S = 0.5
 FOREIGN_HAND_CHECK = "ps -eo pid,lstart,tty,args | grep -E 'python|candump|cansend' | grep -v grep"
 
 
-def identity_path():
-    configured = os.environ.get(ROBOT_IDENTITY_ENV)
-    return Path(configured).expanduser() if configured else ROBOT_IDENTITY_FILE
-
-
 def attached_robot_model(path=None):
-    path = identity_path() if path is None else Path(path)
-    try:
-        value = path.read_text(encoding="utf-8").strip()
-    except FileNotFoundError:
-        return None
-    except OSError as error:
-        raise ValueError(f"cannot read the robot identity file {path}: {error.strerror or error}") from None
-    return value or None
+    return read_identity(path)
 
 
 def variant_name(value):
@@ -87,6 +78,28 @@ def resolve_variant(override=None, need_identity=True):
     if requested and requested != attached:
         raise ValueError(f"--robot {override} disagrees with the attached robot {attached} ({path})")
     return attached, str(path)
+
+
+def add_placeholder_consent_flag(parser):
+    parser.add_argument(
+        PLACEHOLDER_CONSENT_FLAG,
+        dest="allow_placeholder_limits",
+        action="store_true",
+        help=(
+            "Allow arm and head motors (IDs 16-27), whose limits are placeholders until measured, to be enabled "
+            "and moved inside those limits; without it any such motor is refused before a CAN bus is opened"
+        ),
+    )
+
+
+def placeholder_consent(motor_ids, allowed):
+    try:
+        found = require_placeholder_consent(motor_ids, allowed)
+    except PlaceholderLimitError as error:
+        raise RuntimeError(f"{error}. Motors will not be enabled.") from None
+    if found:
+        print(f"Placeholder : motor IDs {format_ids(found)} move inside placeholder limits ({PLACEHOLDER_CONSENT_FLAG})")
+    return found
 
 
 def format_ids(motor_ids):
@@ -165,17 +178,8 @@ def bench_gains(motor_ids, scale=1.0):
 
 
 def placeholder_ids(motor_ids):
-    found = []
-    for mid in motor_ids:
-        joint = MOTOR_BY_ID[mid]
-        if mid in LEG_MOTOR_IDS:
-            continue
-        for degrees in PLACEHOLDER_LIMITS_DEG:
-            bound = math.radians(degrees)
-            if math.isclose(joint.lower, -bound, abs_tol=1e-5) and math.isclose(joint.upper, bound, abs_tol=1e-5):
-                found.append(mid)
-                break
-    return found
+    found = set(placeholder_motor_ids(motor_ids))
+    return [mid for mid in motor_ids if mid in found]
 
 
 def bus_plan(motor_ids):
@@ -311,8 +315,8 @@ def print_banner(variant, source, motor_ids, actuator_ids, model_name, not_in_si
         print(f"Not in sim  : {len(not_simulated)} selected — {format_ids(not_simulated)} ({not_in_sim})")
     placeholders = placeholder_ids(motor_ids)
     if placeholders:
-        print(f"PLACEHOLDER : limits of ID {format_ids(placeholders)} equal the common placeholder values "
-              "(±30° head, ±45° arms); kp/kd from robonex-common")
+        print(f"PLACEHOLDER : limits of ID {format_ids(placeholders)} are placeholders in robonex-common (not measured); "
+              "kp/kd from robonex-common")
 
 
 def print_table(headers, rows, indent="  "):

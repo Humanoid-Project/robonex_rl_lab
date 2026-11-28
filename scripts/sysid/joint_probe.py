@@ -21,7 +21,7 @@ from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
 from robonex_common.joints import ALL_MOTORS, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID, VARIANT_MOTOR_IDS
 from robonex_can import DEFAULT_INTERFACE, HOST_ID, JOINT_MAP, stop_idle_motors
 from robonex_common.models import robot_model
-from bench import check_foreign_traffic, format_ids, identity_path
+from bench import add_placeholder_consent_flag, check_foreign_traffic, format_ids, identity_path, placeholder_consent
 from safety import (
     LEG_PROFILE,
     ROBOT_VARIANTS,
@@ -88,6 +88,7 @@ def parse_args(argv=None):
     parser.add_argument("--output", type=Path, help="CSV path; default results/sysid/<stamp>_<id>_<profile>.csv")
     parser.add_argument("--allow-foreign-readers", action="store_true",
                         help="start even when the CAN channel already carries traffic from another program; warn instead of refusing")
+    add_placeholder_consent_flag(parser)
     args = parser.parse_args(argv)
     args.robot_model = ROBOT_VARIANTS[args.robot_model]
     if args.motor_id not in MOTOR_BY_ID:
@@ -164,6 +165,7 @@ def run(args):
     status = "completed"
     try:
         require_robot_model(args.robot_model, identity_path())
+        placeholder_consent([mid], args.allow_placeholder_limits)
         input("Press Enter to enable the motor and start, or Ctrl-C to cancel: ")
         check_foreign_traffic([mid], DEFAULT_INTERFACE, allow=args.allow_foreign_readers)
         buses, motors, hubs = open_hardware([mid], DEFAULT_INTERFACE, HOST_ID)

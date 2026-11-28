@@ -108,7 +108,7 @@ from safety import (
     tilt_reason,
     wrap_to_pi,
 )
-from bench import check_foreign_traffic
+from bench import add_placeholder_consent_flag, check_foreign_traffic, placeholder_consent
 from gravity_bc import GravityBC
 
 DEG = math.pi / 180.0
@@ -210,7 +210,6 @@ class Settings:
 
 SETTINGS = Settings()
 
-GAIT_COMMAND_DEADBAND = 0.05
 SLEW_LAG_REPORT_RAD = math.radians(0.5)
 ENABLE_KP, ENABLE_KD = resolve_gains(SETTINGS.gain_scale)
 
@@ -917,10 +916,7 @@ class PolicyRunner:
         return positions, velocities, missing
 
     def gait_phase_observation(self):
-        phase = gait_phase_at(self.gait_step, step_dt=1.0 / self.contract.policy_hz)
-        if float(np.linalg.norm(self.velocity_command)) <= GAIT_COMMAND_DEADBAND:
-            return np.zeros_like(phase)
-        return phase
+        return gait_phase_at(self.gait_step, step_dt=1.0 / self.contract.policy_hz, command=self.velocity_command)
 
     def observation(self, positions, velocities, angular_velocity, gravity):
         return assemble_observation(
@@ -2345,6 +2341,7 @@ def run_deploy(policy_path, contract, args):
     exit_text = "completed"
     fresh = None
     try:
+        placeholder_consent(control_ids, getattr(args, "allow_placeholder_limits", False))
         check_foreign_traffic(control_ids, SETTINGS.interface, allow=getattr(args, "allow_foreign_readers", False))
         buses, motors, hubs = open_hardware(control_ids, SETTINGS.interface, SETTINGS.host_id)
         idle = stop_idle_motors(buses, control_ids, SETTINGS.host_id)
@@ -2822,6 +2819,7 @@ def parse_args(argv=None):
             "(another reader or sender is running); prints a warning instead of refusing. Bench use only"
         ),
     )
+    add_placeholder_consent_flag(parser)
     parser.add_argument(
         "--ankle-gain-scale",
         type=float,

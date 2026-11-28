@@ -14,7 +14,11 @@ _MAP_DIR = Path(tempfile.mkdtemp(prefix="busmap_"))
 (_MAP_DIR / "bus_map.json").write_text(json.dumps({"right_arm": "can0"}))
 os.environ["ROBONEX_BUS_MAP"] = str(_MAP_DIR / "bus_map.json")
 
-DEPLOY = Path("/home/polygon/humanoid_project/robonex-deploy")
+from robonex_common.buses import bus_map as _bus_map
+
+_bus_map.cache_clear()
+
+DEPLOY = Path(__file__).resolve().parents[1]
 
 import bench
 import safety
@@ -217,14 +221,10 @@ def test_placeholder_banner_wording(capsys):
     ids = [16, 17, 18, 19, 20]
     bench.print_banner("ver2", "test", ids, {mid: mid for mid in ids}, "model.xml", interface="virtual")
     out = capsys.readouterr().out
-    placeholders = [
-        mid for mid in ids
-        if any(math.isclose(MOTOR_LIMITS_BY_ID[mid][0], -math.radians(d), abs_tol=1e-5)
-               and math.isclose(MOTOR_LIMITS_BY_ID[mid][1], math.radians(d), abs_tol=1e-5) for d in (30.0, 45.0))
-    ]
+    placeholders = [mid for mid in ids if 16 <= mid <= 27]
     if placeholders:
-        assert (f"PLACEHOLDER : limits of ID {bench.format_ids(placeholders)} equal the common placeholder values "
-                "(±30° head, ±45° arms)") in out
+        assert (f"PLACEHOLDER : limits of ID {bench.format_ids(placeholders)} are placeholders in robonex-common "
+                "(not measured)") in out
     else:
         assert "PLACEHOLDER" not in out
     assert "unmeasured" not in out
@@ -235,3 +235,46 @@ def test_dry_run_legs_still_works(tmp_path, monkeypatch, capsys):
     assert mujoco_to_real.main(["--dry-run"]) in (0, None)
     out = capsys.readouterr().out
     assert "Would enable ID 1–12" in out
+
+
+@pytest.mark.parametrize("motor_id", [16, 26, 27])
+def test_joint_probe_refuses_an_aux_motor_without_placeholder_consent(motor_id, tmp_path, monkeypatch, capsys):
+    _identity(tmp_path, monkeypatch, "ver2")
+    args = _probe_args(tmp_path, monkeypatch, motor_id=motor_id, robot="ver2")
+    monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
+    monkeypatch.setattr(joint_probe, "check_foreign_traffic", _no_hardware)
+    monkeypatch.setattr(builtins, "input", _no_hardware)
+    assert joint_probe.run(args) == 1
+    out = capsys.readouterr().out
+    assert f"motor IDs {motor_id} have placeholder limits" in out and "--allow-placeholder-limits" in out
+
+
+def test_joint_probe_aux_motor_with_consent_reaches_the_confirmation(tmp_path, monkeypatch, capsys):
+    _identity(tmp_path, monkeypatch, "ver2")
+    monkeypatch.setattr(sys, "stdin", _Tty())
+    args = joint_probe.parse_args([
+        "--motor-id", "27", "--profile", "step", "--robot-model", "ver2",
+        "--output", str(tmp_path / "probe.csv"), "--allow-placeholder-limits",
+    ])
+    monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
+
+    def cancel(*_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(builtins, "input", cancel)
+    joint_probe.run(args)
+    out = capsys.readouterr().out
+    assert "Placeholder : motor IDs 27 move inside placeholder limits (--allow-placeholder-limits)" in out
+
+
+def test_leg_probe_needs_no_placeholder_consent(tmp_path, monkeypatch, capsys):
+    _identity(tmp_path, monkeypatch, "ver2")
+    args = _probe_args(tmp_path, monkeypatch, motor_id=1, robot="ver2")
+
+    def cancel(*_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(builtins, "input", cancel)
+    monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
+    joint_probe.run(args)
+    assert "placeholder" not in capsys.readouterr().out.lower()

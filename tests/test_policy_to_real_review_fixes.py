@@ -211,7 +211,7 @@ def test_zero_head_help_names_the_neck_motor_id(module, capsys):
     from robonex_common.joints import ALL_MOTORS
 
     neck = next(spec.motor_id for spec in ALL_MOTORS if spec.model_name == "neck_pitch_joint")
-    assert neck == 26
+    assert neck == 27
     with pytest.raises(SystemExit):
         module.parse_args(["--help"])
     text = " ".join(capsys.readouterr().out.split())

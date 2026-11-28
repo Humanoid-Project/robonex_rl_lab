@@ -46,7 +46,6 @@ SLEW_MAX_ACCEL = 120.0
 file_hash = sha256_file
 
 
-GAIT_COMMAND_DEADBAND = 0.05
 
 
 def sibling_robot_hash(model_path):
@@ -160,10 +159,7 @@ class PolicyAdapter:
         outside its training distribution. The manifest cannot catch the mismatch: the
         term is still ``gait_phase:2x5`` either way, only the values differ.
         """
-        phase = gait_phase_at(self.gait_step, step_dt=1.0 / self.contract.policy_hz)
-        if float(np.linalg.norm(self.velocity_command)) <= GAIT_COMMAND_DEADBAND:
-            return np.zeros_like(phase)
-        return phase
+        return gait_phase_at(self.gait_step, step_dt=1.0 / self.contract.policy_hz, command=self.velocity_command)
 
     def observation(self, data):
         joint_positions = data.qpos[self.qpos_addresses] - self.default_positions

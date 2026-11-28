@@ -60,7 +60,7 @@ class RichImuDriver(FakeImuDriver):
 
 
 def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_overrides=None, real_roll_pairs=False,
-                    recheck_overrides=None):
+                    recheck_overrides=None, allow_placeholder_limits=True):
     import safety
     from robonex_common.joints import JOINT_BY_MODEL_NAME
 
@@ -168,7 +168,7 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
         monkeypatch.setattr(module.PolicyRunner, "step", failing_step)
     path = tmp_path / "live.csv"
     args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, keyboard=False,
-                           duration=2.0, telemetry=path)
+                           duration=2.0, telemetry=path, allow_placeholder_limits=allow_placeholder_limits)
     error = None
     try:
         module.run_deploy(Path("policy.onnx"), contract, args)
@@ -455,14 +455,31 @@ def test_full_deploy_holds_the_neck_at_zero_and_brakes_it(modules, monkeypatch, 
     monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=True))
     run = run_full_deploy(policy_module, monkeypatch, tmp_path)
     assert run.error is None
-    assert 26 in run.opened[0]
-    head = [frame for frame in run.control_log if frame[0] == 26]
+    assert 27 in run.opened[0] and 26 not in run.opened[0]
+    assert not [frame for frame in run.control_log if frame[0] == 26]
+    head = [frame for frame in run.control_log if frame[0] == 27]
     held = [frame for frame in head if frame[3] > 0.0]
     assert held and held[0][1] == pytest.approx(0.05, abs=1e-3)
     assert all(abs(b[1] - a[1]) <= 0.003 for a, b in zip(held, held[1:]))
     assert held[-1][1] == 0.0 and (held[-1][3], held[-1][4]) == (20.0, 1.0)
     assert any(frame[3] == 0.0 for frame in head)
-    assert run.motors[26].stopped
+    assert run.motors[27].stopped
+
+
+def test_head_hold_without_placeholder_consent_is_refused_before_can(modules, monkeypatch, tmp_path):
+    from dataclasses import replace
+    _, policy_module = modules
+    monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=True))
+    run = run_full_deploy(policy_module, monkeypatch, tmp_path, allow_placeholder_limits=False)
+    assert run.error is not None
+    assert "motor IDs 27 have placeholder limits" in str(run.error) and "--allow-placeholder-limits" in str(run.error)
+    assert run.opened == [] and run.control_log == []
+
+
+def test_legs_only_run_needs_no_placeholder_consent(modules, monkeypatch, tmp_path):
+    _, policy_module = modules
+    run = run_full_deploy(policy_module, monkeypatch, tmp_path, allow_placeholder_limits=False)
+    assert run.error is None and run.opened and all(mid <= 12 for mid in run.opened[0])
 
 
 def test_no_head_hold_leaves_the_neck_closed(modules, monkeypatch, tmp_path):
@@ -471,8 +488,8 @@ def test_no_head_hold_leaves_the_neck_closed(modules, monkeypatch, tmp_path):
     monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=False))
     run = run_full_deploy(policy_module, monkeypatch, tmp_path)
     assert run.error is None
-    assert 26 not in run.opened[0]
-    assert not [frame for frame in run.control_log if frame[0] == 26]
+    assert 26 not in run.opened[0] and 27 not in run.opened[0]
+    assert not [frame for frame in run.control_log if frame[0] in (26, 27)]
 
 
 def test_send_timing_columns_follow_the_loop(modules, monkeypatch, tmp_path, capsys):

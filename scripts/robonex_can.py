@@ -1,3 +1,4 @@
+import robonex_common
 from robonex_common.can import FeedbackHub, Motor
 from robonex_common.joints import ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
 from robonex_common.joints import channel_for_motor_id as channel_for_id
@@ -14,6 +15,28 @@ from robonex_common.protocol import (
     float_to_uint,
     parse_arbitration_id,
 )
+
+COMMON_PIN = "v2.7.0"
+COMMON_MIN = (2, 7, 0)
+COMMON_BELOW = (3, 0, 0)
+
+
+def common_version_problem(version):
+    try:
+        parts = tuple(int(part) for part in str(version).split(".")[:3])
+    except ValueError:
+        parts = None
+    if parts is not None and len(parts) == 3 and COMMON_MIN <= parts < COMMON_BELOW:
+        return None
+    return (
+        f"robonex-deploy needs robonex-common >= 2.7.0 and < 3.0.0 (pinned {COMMON_PIN} in requirements.txt), "
+        f"but robonex-common {version} is installed ({robonex_common.__file__}); check out {COMMON_PIN} there first"
+    )
+
+
+_COMMON_PROBLEM = common_version_problem(robonex_common.__version__)
+if _COMMON_PROBLEM:
+    raise RuntimeError(_COMMON_PROBLEM)
 
 OPERATION_RUN_MODE = RUN_MODE_OPERATION
 MECH_POS_INDEX = MECHANICAL_POSITION_INDEX

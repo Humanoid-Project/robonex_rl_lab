@@ -32,6 +32,7 @@ from robonex_can import MOTOR_MODELS
 from robonex_common.joints import MOTOR_BY_ID, VARIANT_MOTOR_IDS
 from bench import (
     ROBOT_VARIANTS,
+    add_placeholder_consent_flag,
     attached_robot_model,
     bench_gains,
     channel_problems,
@@ -41,6 +42,7 @@ from bench import (
     format_ids,
     identity_path,
     open_checked,
+    placeholder_consent,
     placeholder_ids,
     print_banner,
     print_table,
@@ -103,6 +105,7 @@ def parse_args(argv=None):
                         help="Resolve variant, motors, gains, limits and buses and print the start table; no CAN bus is opened")
     parser.add_argument("--allow-foreign-readers", action="store_true",
                         help="Start even when the CAN channels already carry traffic from another program; warn instead of refusing")
+    add_placeholder_consent_flag(parser)
     args = parser.parse_args(argv)
     try:
         args.variant, args.variant_source = resolve_variant(args.robot, need_identity=not args.dry_run)
@@ -515,6 +518,7 @@ def run_session(args, setup, box, receiver):
 
     try:
         try:
+            placeholder_consent(motor_ids, args.allow_placeholder_limits)
             check_foreign_traffic(motor_ids, args.interface, allow=args.allow_foreign_readers)
             buses, motors, hubs = open_checked(open_hardware, motor_ids, args.interface, args.host_id)
             idle = stop_idle_motors(buses, motor_ids, args.host_id, VARIANT_MOTOR_IDS[args.variant])

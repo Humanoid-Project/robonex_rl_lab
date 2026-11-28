@@ -291,3 +291,30 @@ def test_mujoco_to_real_blocks_an_ankle_start_outside_the_command_range(tmp_path
     assert mujoco_to_real.main([]) == 1
     out = capsys.readouterr().out
     assert f"ID {upper} start" in out and "outside the ankle command range" in out
+
+
+@pytest.mark.parametrize("consent", [False, True])
+def test_mujoco_to_real_aux_motor_needs_placeholder_consent_before_can(consent, tmp_path, monkeypatch, capsys):
+    identity = tmp_path / "robot_model"
+    identity.write_text("ver2\n")
+    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
+    argv = ["--motor-id", "1", "27"] + (["--allow-placeholder-limits"] if consent else [])
+    args = mujoco_to_real.parse_args(argv)
+    monkeypatch.setattr(mujoco_to_real, "parse_args", lambda argv=None: args)
+    reached = []
+
+    def foreign(ids, interface, allow=False):
+        reached.append(list(ids))
+        raise RuntimeError("test stop at the foreign-traffic check")
+
+    def never(*_a, **_k):
+        raise AssertionError("CAN must not be opened")
+
+    monkeypatch.setattr(mujoco_to_real, "check_foreign_traffic", foreign)
+    monkeypatch.setattr(mujoco_to_real, "open_checked", never)
+    assert mujoco_to_real.main([]) == 1
+    out = capsys.readouterr().out
+    if consent:
+        assert reached and "Placeholder : motor IDs 27 move inside placeholder limits" in out
+    else:
+        assert not reached and "motor IDs 27 have placeholder limits" in out and "--allow-placeholder-limits" in out

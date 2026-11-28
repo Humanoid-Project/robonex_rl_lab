@@ -521,8 +521,8 @@ def inspect_zero_positions(motors, tolerance_rad, limits):
         position = motors[mid].read_mech_position(timeout=0.3)
         measured[mid] = position
         if position is None:
-            blocking_failures.append(f"ID {mid} did not respond")
-            print(f"  {mid:>2} {JOINT_MAP[mid]:<18} {'no response':>15} {'--':>15}  BLOCK")
+            blocking_failures.append(f"ID {mid} gave no mechPos (no reply, or a fail-status reply)")
+            print(f"  {mid:>2} {JOINT_MAP[mid]:<18} {'no mechPos':>15} {'--':>15}  BLOCK")
             continue
         if not math.isfinite(position):
             blocking_failures.append(f"ID {mid} mechPos is NaN or infinite")
