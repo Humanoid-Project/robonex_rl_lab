@@ -158,13 +158,13 @@ class NeckTargetTest(unittest.TestCase):
                 ns["neck_target_bounds"](list(NECK), lim, 0.05, 1.0, ranges)
         ns["neck_target_bounds"](list(NECK), lim, 0.05, 1.0, dict(good, neck_pitch_joint=(0.0, 0.52)))
 
-    def test_no_ranges_keeps_the_symmetric_bounds(self):
+    def test_no_ranges_scales_the_limits_toward_zero(self):
         ns = load_events()
-        low, high = ns["neck_target_bounds"](list(NECK), neck_limits(), 0.05, 0.5, None)
-        if CONSTANTS.exists():
-            torch.testing.assert_close(low, torch.tensor([-0.2368, -0.61205]), atol=1e-4, rtol=0)
-            torch.testing.assert_close(high, torch.tensor([0.2368, 0.61205]), atol=1e-4, rtol=0)
-        same = ns["neck_target_bounds"](list(NECK), neck_limits(), 0.05, 0.5)
+        lim = neck_limits()
+        low, high = ns["neck_target_bounds"](list(NECK), lim, 0.05, 0.5, None)
+        torch.testing.assert_close(low, torch.tensor([(lim[n][0] + 0.05) * 0.5 for n in NECK]), atol=1e-6, rtol=0)
+        torch.testing.assert_close(high, torch.tensor([(lim[n][1] - 0.05) * 0.5 for n in NECK]), atol=1e-6, rtol=0)
+        same = ns["neck_target_bounds"](list(NECK), lim, 0.05, 0.5)
         torch.testing.assert_close(same[0], low)
         torch.testing.assert_close(same[1], high)
 

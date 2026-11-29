@@ -267,7 +267,8 @@ def neck_target_bounds(names, limits, margin, range_scale, ranges=None):
         return lo * scale, hi * scale
     mid = 0.5 * (lower + upper)
     half = 0.5 * (upper - lower) * scale
-    return mid - half, mid + half
+    inside = (lower <= 0.0) & (upper >= 0.0)
+    return torch.where(inside, lower * scale, mid - half), torch.where(inside, upper * scale, mid + half)
 
 
 def neck_target_timing(resample_s, blend_s):

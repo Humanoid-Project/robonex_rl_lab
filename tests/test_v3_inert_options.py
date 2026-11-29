@@ -1,6 +1,7 @@
 import ast
 import json
 import math
+import os
 import types
 import unittest
 from pathlib import Path
@@ -14,7 +15,7 @@ REWARDS = TASK / "mdp/rewards.py"
 V2_CFG = TASK / "robonex_walking_v2_env_cfg.py"
 V3_CFG = TASK / "robonex_walking_v3_env_cfg.py"
 V3_CONTRACT = TASK / "robot_contract_v3.py"
-CONSTANTS = ROOT.parent / "robonex-description/ver3/ver3_constants.json"
+CONSTANTS = Path(os.environ.get("ROBONEX_DESCRIPTION_ROOT", ROOT.parent / "robonex-description")) / "ver3/ver3_constants.json"
 ARMS = tuple(f"{side}_{role}_joint" for side in ("left", "right")
              for role in ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll"))
 LEGS = tuple(f"{side}_{role}_joint" for side in ("left", "right")
@@ -100,6 +101,16 @@ class ArmTargetTest(unittest.TestCase):
         for i, name in enumerate(ARMS):
             self.assertAlmostEqual(float(low[i]), arm_limits()[name][0] + 0.05, places=6)
             self.assertAlmostEqual(float(high[i]), arm_limits()[name][1] - 0.05, places=6)
+
+    def test_partial_scale_shrinks_asymmetric_limits_toward_the_default_pose(self):
+        ns, *_ = arm_term(1.0)
+        lim = {name: (-0.785398, 0.13439) for name in ARMS}
+        low, high = ns["neck_target_bounds"](list(ARMS), lim, 0.05, 0.5)
+        torch.testing.assert_close(low, torch.full((len(ARMS),), (-0.785398 + 0.05) * 0.5), atol=1e-6, rtol=0)
+        torch.testing.assert_close(high, torch.full((len(ARMS),), (0.13439 - 0.05) * 0.5), atol=1e-6, rtol=0)
+        off = {name: (0.1, 0.5) for name in ARMS}
+        low, high = ns["neck_target_bounds"](list(ARMS), off, 0.05, 0.5)
+        torch.testing.assert_close(0.5 * (low + high), torch.full((len(ARMS),), 0.3), atol=1e-6, rtol=0)
 
     def test_active_term_writes_only_the_arm_columns_inside_the_range(self):
         ns, term, env, asset, params, ids = arm_term(0.3)

@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import math
+import os
 import subprocess
 import sys
 import unittest
@@ -12,7 +13,7 @@ HELPER = Path(__file__).resolve().parent / "_cfg_stub_build.py"
 GOLDEN = Path(__file__).resolve().parent / "golden/v2_edu_cfg.json"
 ISAACLAB = Path.home() / "IsaacLab/source/isaaclab"
 ISAAC_DICT = ISAACLAB / "isaaclab/utils/dict.py"
-DESC = ROOT.parent / "robonex-description"
+DESC = Path(os.environ.get("ROBONEX_DESCRIPTION_ROOT", ROOT.parent / "robonex-description"))
 CONSTANTS = DESC / "ver3/ver3_constants.json"
 HAS_COMMON = importlib.util.find_spec("robonex_common") is not None
 
