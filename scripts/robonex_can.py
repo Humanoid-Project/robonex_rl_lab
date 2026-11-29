@@ -4,9 +4,10 @@ import robonex_common
 from robonex_common.can import FeedbackHub, Motor
 from robonex_common.joints import ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
 from robonex_common.joints import channel_for_motor_id as channel_for_id
-from robonex_common.limits import DEFAULT_LIMIT_MARGIN_RAD, exceeds_joint_limit, joint_limit_for
+from robonex_common.limits import BLOCKED_MOTOR_IDS as COMMON_BLOCKED_MOTOR_IDS
+from robonex_common.limits import DEFAULT_LIMIT_MARGIN_RAD, exceeds_joint_limit, joint_limit_for, require_not_blocked
 from robonex_common.models import robot_model
-from robonex_common.motors import MOTOR_CONTROL_KD, MOTOR_CONTROL_KP, MOTOR_SPECS
+from robonex_common.motors import MOTOR_CONTROL_KD, MOTOR_CONTROL_KP, MOTOR_SPECS, MotorBlockedError
 from robonex_common.protocol import (
     DEFAULT_INTERFACE,
     HOST_ID,
@@ -19,9 +20,9 @@ from robonex_common.protocol import (
     parse_arbitration_id,
 )
 
-COMMON_PIN = "v2.7.0"
-COMMON_MIN = (2, 7, 0)
-COMMON_BELOW = (2, 8, 0)
+COMMON_PIN = "v2.8.0"
+COMMON_MIN = (2, 8, 0)
+COMMON_BELOW = (2, 9, 0)
 
 
 def common_version_problem(version):
@@ -32,7 +33,7 @@ def common_version_problem(version):
     if parts is not None and len(parts) == 3 and COMMON_MIN <= parts < COMMON_BELOW:
         return None
     return (
-        f"robonex-deploy needs robonex-common >= 2.7.0 and < 2.8.0 (pinned {COMMON_PIN} in requirements.txt; "
+        f"robonex-deploy needs robonex-common >= 2.8.0 and < 2.9.0 (pinned {COMMON_PIN} in requirements.txt; "
         f"a newer common changes limits and must be re-pinned and re-tested first), "
         f"but robonex-common {version} is installed ({robonex_common.__file__}); check out {COMMON_PIN} there first"
     )
@@ -50,16 +51,29 @@ JOINT_MAP = {joint.motor_id: joint.hardware_name for joint in ALL_MOTORS}
 MOTOR_MODELS = {joint.motor_id: joint.motor_model for joint in ALL_MOTORS}
 MOTOR_ACTUATORS = {joint.motor_id: joint.model_name.removesuffix("_joint") for joint in ALL_MOTORS}
 POLICY_MOTOR_IDS = frozenset(JOINT_BY_ID)
-BLOCKED_MOTOR_IDS = {17: "left shoulder roll (RS10P)", 22: "right shoulder roll (RS10P)"}
-BLOCK_REASON = "blocked until their kp/kd range is settled (user, 2026-11-29); no frame is sent to them"
+def _blocked_label(motor_id):
+    joint = MOTOR_BY_ID[motor_id]
+    name = joint.model_name.removesuffix("_joint")
+    side = {"l": "left", "r": "right"}.get(name[:1]) if name[1:2] == "_" else None
+    words = (f"{side} {name[2:]}" if side else name).replace("_", " ")
+    return f"{words} ({joint.motor_model.upper()})"
+
+
+BLOCKED_MOTOR_IDS = {motor_id: _blocked_label(motor_id) for motor_id in COMMON_BLOCKED_MOTOR_IDS}
+BLOCK_NOTE = "deploy sends them no frame at all, not even an idle stop (user, 2026-11-29)"
 
 
 def blocked_motor_problem(motor_ids):
     found = sorted(set(motor_ids) & set(BLOCKED_MOTOR_IDS))
     if not found:
         return None
+    try:
+        require_not_blocked(found)
+        reason = "blocked in robonex-deploy"
+    except MotorBlockedError as error:
+        reason = str(error)
     names = ", ".join(f"{motor_id} {BLOCKED_MOTOR_IDS[motor_id]}" for motor_id in found)
-    return f"motor IDs {names} are {BLOCK_REASON}. Motors will not be enabled."
+    return f"motor IDs {names}: {reason}; {BLOCK_NOTE}. Motors will not be enabled."
 
 
 def refuse_blocked_motors(motor_ids):

@@ -8,15 +8,15 @@ import robonex_common
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("version", ["2.7.0", "2.7.3"])
+@pytest.mark.parametrize("version", ["2.8.0", "2.8.4"])
 def test_supported_common_versions_pass(version):
     assert robonex_can.common_version_problem(version) is None
 
 
-@pytest.mark.parametrize("version", ["2.4.1", "2.6.0", "2.8.0", "2.12.1", "3.0.0", "2.7", "dev", None])
+@pytest.mark.parametrize("version", ["2.4.1", "2.7.0", "2.9.0", "2.12.1", "3.0.0", "2.8", "dev", None])
 def test_other_common_versions_are_refused(version):
     problem = robonex_can.common_version_problem(version)
-    assert problem and "robonex-common >= 2.7.0 and < 2.8.0" in problem and robonex_can.COMMON_PIN in problem
+    assert problem and "robonex-common >= 2.8.0 and < 2.9.0" in problem and robonex_can.COMMON_PIN in problem
 
 
 def test_requirements_pin_matches_the_guard_and_the_installed_common():

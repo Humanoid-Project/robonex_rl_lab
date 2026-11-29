@@ -3,6 +3,7 @@ import sys
 from dataclasses import replace
 
 import can
+import numpy as np
 import pytest
 
 import bench
@@ -58,7 +59,7 @@ def test_ver3_run_is_refused_before_can_while_17_and_22_are_blocked(modules, mon
     assert run.error is not None
     text = str(run.error)
     assert "17 left shoulder roll (RS10P)" in text and "22 right shoulder roll (RS10P)" in text
-    assert "kp/kd range is settled" in text
+    assert "kp/kd decode range is unresolved" in text and "not even an idle stop" in text
     assert run.opened == [] and run.control_log == []
 
 
@@ -192,5 +193,11 @@ def test_ver3_fixed_scene_maps_every_motor_to_its_ver3_actuator():
     assert sorted(actuators) == sorted(bench.VARIANT_IDS["ver3"])
     import mujoco
     assert mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, actuators[20]) == "left_wrist_roll"
-    profile = safety.verify_model_limits(model, actuators, bench.VARIANT_IDS["ver3"], "ver3")
-    assert profile.name == "ver3"
+    assert safety.verify_model_limits(model, actuators, list(range(1, 13)), "ver3").name == "ver3"
+    arms = [mid for mid in bench.VARIANT_IDS["ver3"] if mid > 12]
+    ranges = {mid: tuple(float(v) for v in model.actuator_ctrlrange[actuators[mid]]) for mid in arms}
+    if all(np.allclose(ranges[mid], robonex_can.JOINT_LIMITS_RAD[mid], atol=5e-6) for mid in arms):
+        assert safety.verify_model_limits(model, actuators, bench.VARIANT_IDS["ver3"], "ver3").name == "ver3"
+    else:
+        with pytest.raises(RuntimeError, match="Use matching source and generated models"):
+            safety.verify_model_limits(model, actuators, bench.VARIANT_IDS["ver3"], "ver3")
