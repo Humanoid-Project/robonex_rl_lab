@@ -68,7 +68,7 @@ def _upper_actuators():
             damping=kd,
             armature=v3.UPPER_ARMATURE[motor],
             effort_limit_sim=v3.PEAK_TORQUE[motor],
-            velocity_limit_sim=v3.NO_LOAD_SPEED[motor],
+            velocity_limit_sim=v3.UPPER_VELOCITY_LIMIT[motor],
         )
     return actuators
 
