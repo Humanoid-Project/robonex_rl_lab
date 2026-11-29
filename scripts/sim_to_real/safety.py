@@ -593,7 +593,7 @@ class ThermalLoad:
     def reason(self):
         for mid in sorted(self.load):
             if self.load[mid] >= self.budget:
-                return (f"ID {mid} has been over its {self.rated[mid]:.0f} N.m continuous rating "
+                return (f"ID {mid} has been over its {self.rated[mid]:.1f} N.m continuous rating "
                         f"for too long (thermal load {self.load[mid]:.1f} of {self.budget:.0f})")
         return None
 

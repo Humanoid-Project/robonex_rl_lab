@@ -19,6 +19,7 @@ from robonex_common.joints import (
 from robonex_common.limits import (
     PLACEHOLDER_CONSENT_FLAG,
     PlaceholderLimitError,
+    limit_status,
     placeholder_motor_ids,
     require_placeholder_consent,
 )
@@ -94,7 +95,7 @@ def add_placeholder_consent_flag(parser):
         dest="allow_placeholder_limits",
         action="store_true",
         help=(
-            "Allow arm and head motors (IDs 16-27), whose limits are placeholders until measured, to be enabled "
+            "Allow arm and head motors (IDs 16-27), whose limits are not measured yet (CAD contact edges or placeholders), to be enabled "
             "and moved inside those limits; without it any such motor is refused before a CAN bus is opened"
         ),
     )
@@ -330,8 +331,10 @@ def print_banner(variant, source, motor_ids, actuator_ids, model_name, not_in_si
         print(f"Not in sim  : {len(not_simulated)} selected — {format_ids(not_simulated)} ({not_in_sim})")
     placeholders = placeholder_ids(motor_ids)
     if placeholders:
-        print(f"PLACEHOLDER : limits of ID {format_ids(placeholders)} are placeholders in robonex-common (not measured); "
-              "kp/kd from robonex-common")
+        cad = [mid for mid in placeholders if limit_status(mid) == "cad"]
+        guessed = [mid for mid in placeholders if mid not in cad]
+        print(f"PLACEHOLDER : limits of ID {format_ids(placeholders)} are not measured in robonex-common "
+              f"(CAD contact edges: {format_ids(cad)}; placeholders: {format_ids(guessed)}); kp/kd from robonex-common")
 
 
 def print_table(headers, rows, indent="  "):

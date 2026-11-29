@@ -67,13 +67,13 @@ def blocked_motor_problem(motor_ids):
     found = sorted(set(motor_ids) & set(BLOCKED_MOTOR_IDS))
     if not found:
         return None
+    names = ", ".join(f"{motor_id} {BLOCKED_MOTOR_IDS[motor_id]}" for motor_id in found)
     try:
         require_not_blocked(found)
         reason = "blocked in robonex-deploy"
     except MotorBlockedError as error:
-        reason = str(error)
-    names = ", ".join(f"{motor_id} {BLOCKED_MOTOR_IDS[motor_id]}" for motor_id in found)
-    return f"motor IDs {names}: {reason}; {BLOCK_NOTE}. Motors will not be enabled."
+        reason = str(error).split(" are blocked: ", 1)[-1]
+    return f"motor IDs {names} are blocked: {reason}; {BLOCK_NOTE}. Motors will not be enabled."
 
 
 def refuse_blocked_motors(motor_ids):

@@ -103,7 +103,7 @@ def test_dry_run_all_banner(variant, tmp_path, monkeypatch, capsys):
         assert "Not in sim" not in out and "WARNING" not in out
     placeholders = _expected_placeholders(ids)
     if placeholders:
-        assert f"PLACEHOLDER : limits of ID {fmt(placeholders)} are placeholders in robonex-common (not measured)" in out
+        assert f"PLACEHOLDER : limits of ID {fmt(placeholders)} are not measured in robonex-common" in out
     else:
         assert "PLACEHOLDER" not in out
     rows = _rows(out, "Dry run:")

@@ -224,8 +224,10 @@ def test_placeholder_banner_wording(capsys):
     out = capsys.readouterr().out
     placeholders = [mid for mid in ids if 16 <= mid <= 27]
     if placeholders:
-        assert (f"PLACEHOLDER : limits of ID {bench.format_ids(placeholders)} are placeholders in robonex-common "
-                "(not measured)") in out
+        cad = [mid for mid in placeholders if mid in (17, 18, 19, 22, 23, 24, 27)]
+        rest = [mid for mid in placeholders if mid not in cad]
+        assert (f"PLACEHOLDER : limits of ID {bench.format_ids(placeholders)} are not measured in robonex-common "
+                f"(CAD contact edges: {bench.format_ids(cad)}; placeholders: {bench.format_ids(rest)})") in out
     else:
         assert "PLACEHOLDER" not in out
     assert "unmeasured" not in out
