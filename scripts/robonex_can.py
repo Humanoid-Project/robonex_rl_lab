@@ -60,7 +60,7 @@ def _blocked_label(motor_id):
 
 
 BLOCKED_MOTOR_IDS = {motor_id: _blocked_label(motor_id) for motor_id in COMMON_BLOCKED_MOTOR_IDS}
-BLOCK_NOTE = "deploy sends them only stop and parameter-read frames, never enable, MIT or gains (user, 2026-11-30)"
+BLOCK_NOTE = "deploy sends them only stop and parameter-read frames, never enable, MIT, gains or parameter writes (user, 2026-11-30)"
 
 
 def blocked_motor_problem(motor_ids):
