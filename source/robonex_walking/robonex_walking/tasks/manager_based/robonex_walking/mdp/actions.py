@@ -13,6 +13,19 @@ if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv
 
 
+def action_term_slice(action_manager, name: str) -> slice:
+    names = getattr(action_manager, "active_terms", None)
+    if names is None or list(names) == [name]:
+        return slice(None)
+    names = list(names)
+    if name not in names:
+        raise KeyError(f"action term {name!r} is not one of {names}")
+    dims = [int(d) for d in action_manager.action_term_dim]
+    index = names.index(name)
+    start = sum(dims[:index])
+    return slice(start, start + dims[index])
+
+
 def slew_limit_step(position, velocity, target, dt, max_speed, max_accel):
     error = target - position
     braking = torch.clamp(
@@ -219,3 +232,8 @@ class Ver2JointPositionActionCfg(SlewLimitedJointPositionActionCfg):
     foot_roll_coeffs: tuple = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     foot_roll_pairs: tuple = ()
     actuation_delay_substeps: tuple | None = None
+
+
+@configclass
+class ArmJointPositionActionCfg(Ver2JointPositionActionCfg):
+    mirror_signs: dict[str, float] | None = None

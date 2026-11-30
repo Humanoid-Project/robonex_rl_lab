@@ -1,9 +1,10 @@
 import json
 import math
+import xml.etree.ElementTree as ET
 
 from robonex_common.joints import POLICY_JOINT_ORDER as V2_POLICY_JOINT_ORDER
 from robonex_common.joints import VER3_POLICY_JOINT_ORDER
-from robonex_common.motors import MOTOR_PHYSICS, PEAK_TORQUE, VELOCITY_LIMIT
+from robonex_common.motors import MOTOR_PHYSICS, PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
 from robonex_common.paths import DESCRIPTION_REPO_NAMES, repo_file
 
 from . import robot_contract_v2 as v2
@@ -142,6 +143,94 @@ UPPER_GAINS = {
 }
 UPPER_ARMATURE = {motor: MOTOR_PHYSICS[motor]["armature"] for motor in sorted(set(UPPER_MOTOR.values()))}
 UPPER_VELOCITY_LIMIT = {motor: VELOCITY_LIMIT[motor] for motor in sorted(set(UPPER_MOTOR.values()))}
+ARM_ROLE = {name: name.split("_", 1)[1].removesuffix("_joint") for name in ARM_JOINTS}
+ARM_MOTOR = {name: UPPER_MOTOR[role] for name, role in ARM_ROLE.items()}
+ARM_RATED_TORQUE = {name: float(RATED_TORQUE[motor]) for name, motor in ARM_MOTOR.items()}
+
+
+def isaac_urdf(variant):
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown ver3 variant {variant!r}; expected one of {VARIANTS}")
+    return repo_file(
+        DESCRIPTION_REPO_NAMES,
+        "%s/isaac/%s/closed_loop_mesh/robonex_%s_%s_closed_loop_mesh.urdf" % (MODEL_VERSION, variant, MODEL_VERSION, variant),
+        env_var="ROBONEX_DESCRIPTION_ROOT",
+        anchors=(__file__,),
+    )
+
+
+def _rpy_matrix(roll, pitch, yaw):
+    cr, sr, cp, sp, cy, sy = math.cos(roll), math.sin(roll), math.cos(pitch), math.sin(pitch), math.cos(yaw), math.sin(yaw)
+    return ((cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr),
+            (sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr),
+            (-sp, cp * sr, cp * cr))
+
+
+def _matmul(a, b):
+    return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+
+
+def _matvec(a, v):
+    return tuple(sum(a[i][k] * v[k] for k in range(3)) for i in range(3))
+
+
+def urdf_joint_frames(urdf_path):
+    root = ET.parse(str(urdf_path)).getroot()
+    joints = {}
+    parent_joint = {}
+    for joint in root.findall("joint"):
+        origin = joint.find("origin")
+        xyz = tuple(float(v) for v in (origin.get("xyz", "0 0 0") if origin is not None else "0 0 0").split())
+        rpy = tuple(float(v) for v in (origin.get("rpy", "0 0 0") if origin is not None else "0 0 0").split())
+        axis = joint.find("axis")
+        joints[joint.get("name")] = {
+            "parent": joint.find("parent").get("link"),
+            "child": joint.find("child").get("link"),
+            "xyz": xyz,
+            "rot": _rpy_matrix(*rpy),
+            "axis": tuple(float(v) for v in axis.get("xyz").split()) if axis is not None else None,
+        }
+        parent_joint[joint.find("child").get("link")] = joint.get("name")
+    frames = {}
+
+    def frame(name):
+        if name not in frames:
+            joint = joints[name]
+            above = parent_joint.get(joint["parent"])
+            rot, pos = (((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), (0.0, 0.0, 0.0)) if above is None else frame(above)
+            offset = _matvec(rot, joint["xyz"])
+            frames[name] = (_matmul(rot, joint["rot"]), tuple(p + o for p, o in zip(pos, offset)))
+        return frames[name]
+
+    out = {}
+    for name, joint in joints.items():
+        rot, pos = frame(name)
+        out[name] = {"pos": pos, "axis": None if joint["axis"] is None else _matvec(rot, joint["axis"]),
+                     "parent": joint["parent"], "child": joint["child"]}
+    return out
+
+
+def mirror_joint_name(name):
+    for a, b in (("left_", "right_"), ("right_", "left_")):
+        if name.startswith(a):
+            return b + name[len(a):]
+    raise ValueError(f"joint {name!r} has no left_/right_ prefix")
+
+
+def urdf_mirror_signs(names, urdf_path=None):
+    frames = urdf_joint_frames(urdf_path or isaac_urdf("full"))
+    signs = {}
+    for name in names:
+        mirror = mirror_joint_name(name)
+        a, b = frames[name]["axis"], frames[mirror]["axis"]
+        if a is None or b is None:
+            raise ValueError(f"{name} / {mirror}: not a revolute joint pair")
+        reflected = (-a[0], a[1], -a[2])
+        sign = sum(r * v for r, v in zip(reflected, b))
+        if abs(abs(sign) - 1.0) > 1e-6:
+            raise ValueError(f"{name} -> {mirror}: axes {a} and {b} are not mirror images (dot {sign:.6f})")
+        signs[name] = 1.0 if sign > 0 else -1.0
+    return signs
 
 if not math.isfinite(MASS_KG) or MASS_KG < 20.0:
     raise RuntimeError(f"ver3 mass {MASS_KG} looks wrong ({CONSTANTS_PATH})")

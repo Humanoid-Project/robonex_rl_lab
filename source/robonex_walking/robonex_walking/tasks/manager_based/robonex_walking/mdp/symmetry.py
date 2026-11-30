@@ -31,6 +31,18 @@ _VECTOR_SIGNS = {
 
 _JOINT_TERMS = ("joint_pos_rel", "joint_vel_rel", "actions", "joint_pos_clean", "joint_vel_clean")
 
+_JOINT_TERM_ACTION = {
+    "joint_pos_rel": "joint_pos",
+    "joint_vel_rel": "joint_pos",
+    "joint_pos_clean": "joint_pos",
+    "joint_vel_clean": "joint_pos",
+    "joint_friction": "joint_pos",
+    "arm_joint_pos_rel": "arm_pos",
+    "arm_joint_vel_rel": "arm_pos",
+}
+
+_ARM_JOINT_TERMS = ("arm_joint_pos_rel", "arm_joint_vel_rel")
+
 _JOINT_MAGNITUDE_TERMS = ("joint_friction",)
 
 _FOOT_PAIR_TERMS = {
@@ -51,20 +63,42 @@ def _mirror_name(name: str) -> str:
     raise ValueError(f"joint {name!r} has no left/right prefix; the mirror map is undefined")
 
 
-def _joint_permutation(env: ManagerBasedRLEnv) -> torch.Tensor:
-    action_term = env.action_manager.get_term("joint_pos")
+def _action_term_names(env: ManagerBasedRLEnv) -> list[str]:
+    names = getattr(env.action_manager, "active_terms", None)
+    return ["joint_pos"] if names is None else list(names)
+
+
+def _term_signs(action_term, names: list[str], perm: list[int]) -> list[float]:
+    table = getattr(getattr(action_term, "cfg", None), "mirror_signs", None)
+    if table is None:
+        return [-1.0] * len(names)
+    missing = [name for name in names if name not in table]
+    if missing:
+        raise RuntimeError(f"mirror_signs has no entry for {missing}")
+    signs = [float(table[name]) for name in names]
+    for i, j in enumerate(perm):
+        if signs[i] not in (-1.0, 1.0) or signs[i] != signs[j]:
+            raise RuntimeError(f"mirror sign of {names[i]} ({signs[i]}) and {names[j]} ({signs[j]}) must be the same +-1")
+    return signs
+
+
+def _term_mirror(env: ManagerBasedRLEnv, term_name: str) -> tuple[torch.Tensor, torch.Tensor]:
+    action_term = env.action_manager.get_term(term_name)
     names = list(action_term._joint_names)
     index = {name: i for i, name in enumerate(names)}
     perm = [index[_mirror_name(name)] for name in names]
+    signs = _term_signs(action_term, names, perm)
+    sign = torch.tensor(signs, dtype=torch.float32, device=env.device)
     offsets = torch.as_tensor(action_term._offset, dtype=torch.float32, device=env.device)
     if offsets.dim() == 0:
         offsets = offsets.expand(len(names))
     elif offsets.dim() > 1:
         offsets = offsets[0]
-    residual = (offsets + offsets[perm]).abs().max().item()
+    residual = (offsets - sign * offsets[perm]).abs().max().item()
     if residual > 1e-6:
         raise RuntimeError(
-            f"action offsets are not mirror-antisymmetric (max |off_i + off_mirror| = {residual:.3e}); "
+            f"action offsets of {term_name!r} are not mirror-antisymmetric (sign -1) / mirror-symmetric (sign +1) "
+            f"(max |off_i - sign_i * off_mirror| = {residual:.3e}); "
             "the default pose is not left-right symmetric and the sign map below is invalid"
         )
     scales = torch.as_tensor(action_term._scale, dtype=torch.float32, device=env.device)
@@ -75,10 +109,28 @@ def _joint_permutation(env: ManagerBasedRLEnv) -> torch.Tensor:
     scale_residual = (scales - scales[perm]).abs().max().item()
     if scale_residual > 1e-9:
         raise RuntimeError(f"action scales differ across the mirror pair (max diff {scale_residual:.3e})")
-    return torch.tensor(perm, dtype=torch.long, device=env.device)
+    return torch.tensor(perm, dtype=torch.long, device=env.device), sign
 
 
-def _check_joint_term_order(env: ManagerBasedRLEnv, group: str, term: str) -> None:
+def _joint_permutation(env: ManagerBasedRLEnv) -> torch.Tensor:
+    return _action_mirror(env)["perm"]
+
+
+def _action_mirror(env: ManagerBasedRLEnv) -> dict:
+    terms = {}
+    perms, signs, names = [], [], []
+    start = 0
+    for term_name in _action_term_names(env):
+        perm, sign = _term_mirror(env, term_name)
+        terms[term_name] = (perm, sign)
+        perms.append(perm + start)
+        signs.append(sign)
+        names += list(env.action_manager.get_term(term_name)._joint_names)
+        start += perm.numel()
+    return {"perm": torch.cat(perms), "sign": torch.cat(signs), "terms": terms, "names": names}
+
+
+def _check_joint_term_order(env: ManagerBasedRLEnv, group: str, term: str, action_name: str = "joint_pos") -> None:
     cfgs = env.observation_manager._group_obs_term_cfgs[group]
     names = env.observation_manager.active_terms[group]
     cfg = cfgs[names.index(term)]
@@ -87,7 +139,7 @@ def _check_joint_term_order(env: ManagerBasedRLEnv, group: str, term: str) -> No
         return
     asset = env.scene[asset_cfg.name]
     obs_names = [asset.joint_names[i] for i in asset_cfg.joint_ids]
-    action_names = list(env.action_manager.get_term("joint_pos")._joint_names)
+    action_names = list(env.action_manager.get_term(action_name)._joint_names)
     if obs_names != action_names:
         raise RuntimeError(
             f"observation term {term!r} resolves joints as {obs_names}, the action term as "
@@ -108,7 +160,7 @@ def _check_pair_order(env: ManagerBasedRLEnv, group: str, term: str) -> None:
         raise RuntimeError(f"observation term {term!r} needs preserve_order=True so its slots follow [l_*, r_*]")
 
 
-def _group_layout(env: ManagerBasedRLEnv, group: str, perm: torch.Tensor):
+def _group_layout(env: ManagerBasedRLEnv, group: str, mirror):
     manager = env.observation_manager
     terms = manager.active_terms[group]
     dims = [int(d[0]) for d in manager.group_obs_term_dim[group]]
@@ -119,12 +171,19 @@ def _group_layout(env: ManagerBasedRLEnv, group: str, perm: torch.Tensor):
         if width % history:
             raise RuntimeError(f"term {name!r} width {width} is not a multiple of history {history}")
         frame = width // history
-        if name in _JOINT_TERMS or name in _JOINT_MAGNITUDE_TERMS:
-            if frame != perm.numel():
-                raise RuntimeError(f"term {name!r} frame dim {frame}, expected {perm.numel()} joints")
-            _check_joint_term_order(env, group, name)
-            index = perm
-            sign = torch.full((frame,), -1.0 if name in _JOINT_TERMS else 1.0, device=env.device)
+        if name == "actions":
+            index, sign = mirror["perm"], mirror["sign"]
+            if frame != index.numel():
+                raise RuntimeError(f"term {name!r} frame dim {frame}, expected {index.numel()} actions")
+        elif name in _JOINT_TERMS or name in _JOINT_MAGNITUDE_TERMS or name in _ARM_JOINT_TERMS:
+            action_name = _JOINT_TERM_ACTION[name]
+            if action_name not in mirror["terms"]:
+                raise RuntimeError(f"observation term {name!r} needs action term {action_name!r}, which this env lacks")
+            index, term_sign = mirror["terms"][action_name]
+            if frame != index.numel():
+                raise RuntimeError(f"term {name!r} frame dim {frame}, expected {index.numel()} joints")
+            _check_joint_term_order(env, group, name, action_name)
+            sign = torch.ones(frame, device=env.device) if name in _JOINT_MAGNITUDE_TERMS else term_sign
         elif name in _VECTOR_SIGNS:
             sign = torch.tensor(_VECTOR_SIGNS[name], dtype=torch.float32, device=env.device)
             if sign.numel() != frame:
@@ -149,16 +208,18 @@ def _group_layout(env: ManagerBasedRLEnv, group: str, perm: torch.Tensor):
 def _layout(env: ManagerBasedRLEnv) -> dict:
     key = id(env)
     if key not in _CACHE:
-        perm = _joint_permutation(env)
+        mirror = _action_mirror(env)
+        perm, sign = mirror["perm"], mirror["sign"]
         groups = {}
         for group in env.observation_manager.active_terms:
-            groups[group] = _group_layout(env, group, perm)
-        names = list(env.action_manager.get_term("joint_pos")._joint_names)
-        pairs = ", ".join(f"{names[i]}->-{names[j]}" for i, j in enumerate(perm.tolist()))
+            groups[group] = _group_layout(env, group, mirror)
+        names = mirror["names"]
+        pairs = ", ".join(
+            f"{names[i]}->{'-' if s < 0 else '+'}{names[j]}" for i, (j, s) in enumerate(zip(perm.tolist(), sign.tolist())))
         print(f"[symmetry] mirror map resolved: {pairs}", flush=True)
         for group, (blocks, history) in groups.items():
             print(f"[symmetry]   group {group!r}: {len(blocks)} terms, history {history}", flush=True)
-        _CACHE[key] = {"perm": perm, "groups": groups}
+        _CACHE[key] = {"perm": perm, "sign": sign, "groups": groups}
     return _CACHE[key]
 
 
@@ -192,7 +253,7 @@ def compute_symmetric_states(env, obs=None, actions=None):
         batch = actions.shape[0]
         actions_aug = torch.zeros(batch * 2, actions.shape[1], device=actions.device, dtype=actions.dtype)
         actions_aug[:batch] = actions
-        actions_aug[batch:] = -actions[:, perm]
+        actions_aug[batch:] = actions[:, perm] * layout["sign"].to(actions.dtype)
     else:
         actions_aug = None
 

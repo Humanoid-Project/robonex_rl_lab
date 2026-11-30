@@ -20,6 +20,7 @@ from isaaclab.utils.math import quat_apply_inverse, wrap_to_pi, yaw_quat
 from isaaclab.envs.mdp.events import push_by_setting_velocity as _push_by_setting_velocity
 from .events import push_standing_by_setting_velocity as _push_standing_by_setting_velocity
 
+from .actions import action_term_slice
 from .joint_speed import joint_speed_excess
 from .observations import gait_clock_phase
 from .tracking import SentTrackingGateStats, sent_tracking_error
@@ -324,10 +325,15 @@ def base_height_l2_bounded(
     return _saturate(_bounded_square(asset.data.root_pos_w[:, 2] - target_height, 2.0), scale)
 
 
-def action_rate_l2_bounded(env: ManagerBasedRLEnv, max_delta_rad: float = 1.0, scale: float = 0.5) -> torch.Tensor:
-    term = env.action_manager.get_term("joint_pos")
+def action_rate_l2_bounded(
+    env: ManagerBasedRLEnv, max_delta_rad: float = 1.0, scale: float = 0.5, term_name: str = "joint_pos"
+) -> torch.Tensor:
+    term = env.action_manager.get_term(term_name)
     action_scale = torch.as_tensor(term._scale, device=env.device, dtype=torch.float32)
     action_delta = env.action_manager.action - env.action_manager.prev_action
+    block = action_term_slice(env.action_manager, term_name)
+    if block != slice(None):
+        action_delta = action_delta[:, block]
     target_delta = action_delta * action_scale.abs()
     return _saturate(torch.sum(_bounded_square(target_delta, max_delta_rad), dim=1), scale)
 
@@ -515,9 +521,11 @@ class action_smoothness_l2(ManagerTermBase):
         self._fresh[env_ids] = True
 
     def _target(self, env):
-        term = env.action_manager.get_term(self.cfg.params.get("term_name", "joint_pos"))
+        name = self.cfg.params.get("term_name", "joint_pos")
+        term = env.action_manager.get_term(name)
         scale = torch.as_tensor(term._scale, device=env.device, dtype=torch.float32)
-        return torch.nan_to_num(env.action_manager.action, nan=0.0) * scale.abs()
+        block = action_term_slice(env.action_manager, name)
+        return torch.nan_to_num(env.action_manager.action[:, block], nan=0.0) * scale.abs()
 
     def __call__(
         self,
@@ -715,20 +723,23 @@ def stand_still_airborne(
     return penalty
 
 
-def target_clip_excess_l2(env: ManagerBasedRLEnv, max_excess: float = 2.0, scale: float = 0.01) -> torch.Tensor:
+def target_clip_excess_l2(
+    env: ManagerBasedRLEnv, max_excess: float = 2.0, scale: float = 0.01, term_name: str = "joint_pos"
+) -> torch.Tensor:
     """Penalize how far the pre-fence joint target runs past its clip, in radians.
 
     The fence is asymmetric per joint, so a symmetric threshold on the raw action
     cannot see this: a joint can saturate at |action| = 1.44 while another is free
     out to 8.55.
     """
-    term = env.action_manager.get_term("joint_pos")
+    term = env.action_manager.get_term(term_name)
     clip = getattr(term, "_clip", None)
     if clip is None:
         return torch.zeros(env.num_envs, device=env.device)
     actions = getattr(env, "raw_policy_action", None)
     if actions is None:
         actions = env.action_manager.action
+    actions = actions[:, action_term_slice(env.action_manager, term_name)]
     action_scale = torch.as_tensor(term._scale, device=env.device, dtype=torch.float32)
     offset = torch.as_tensor(term._offset, device=env.device, dtype=torch.float32)
     target = torch.nan_to_num(actions, nan=0.0, posinf=0.0, neginf=0.0) * action_scale + offset
@@ -1146,3 +1157,28 @@ class com_forward_margin_l2(ManagerTermBase):
             grace = (last >= 0) & (age >= 0) & (age <= math.ceil(push_grace_s / env.step_dt))
             penalty = torch.where(grace, torch.zeros_like(penalty), penalty)
         return penalty
+
+
+def yaw_angular_momentum_l2(
+    env: ManagerBasedRLEnv,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    scale: float = 0.04,
+    max_abs: float = 2.0,
+) -> torch.Tensor:
+    asset: Articulation = env.scene[asset_cfg.name]
+    data = asset.data
+    com = torch.nan_to_num(data.body_com_pos_w, nan=0.0, posinf=0.0, neginf=0.0)
+    vel = torch.nan_to_num(data.body_com_lin_vel_w, nan=0.0, posinf=0.0, neginf=0.0)
+    omega = torch.nan_to_num(data.body_link_ang_vel_w, nan=0.0, posinf=0.0, neginf=0.0)
+    quat = data.body_link_quat_w
+    mass = data.default_mass.to(com.device, com.dtype).unsqueeze(-1)
+    inertia = data.default_inertia.to(com.device, com.dtype).reshape(*com.shape[:2], 3, 3)
+    total = mass.sum(dim=1, keepdim=True).clamp(min=1e-9)
+    centre = (mass * com).sum(dim=1, keepdim=True) / total
+    drift = (mass * vel).sum(dim=1, keepdim=True) / total
+    orbital = (mass * torch.cross(com - centre, vel - drift, dim=-1)).sum(dim=1)
+    conjugate = quat * torch.tensor([1.0, -1.0, -1.0, -1.0], device=quat.device, dtype=quat.dtype)
+    local = _quat_apply(conjugate, omega)
+    spin = _quat_apply(quat, torch.matmul(inertia, local.unsqueeze(-1)).squeeze(-1)).sum(dim=1)
+    yaw = torch.clamp(torch.nan_to_num(orbital[:, 2] + spin[:, 2], nan=max_abs), -max_abs, max_abs)
+    return _saturate(torch.square(yaw), scale)

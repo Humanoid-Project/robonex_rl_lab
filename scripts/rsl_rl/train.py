@@ -120,22 +120,25 @@ torch.backends.cudnn.benchmark = False
 class DiagnosticVecEnvWrapper(RslRlVecEnvWrapper):
     def __init__(self, env, clip_actions=None):
         super().__init__(env, clip_actions=clip_actions)
-        term = self.unwrapped.action_manager.get_term("joint_pos")
-        self.diagnostic_joint_names = tuple(term._joint_names)
-        self.diagnostic_scales = torch.as_tensor(
-            term._scale, device=self.device, dtype=torch.float32
-        ).expand(self.num_envs, self.num_actions)[0].abs().clone()
+        manager = self.unwrapped.action_manager
+        term = manager.get_term("joint_pos")
+        terms = [manager.get_term(name) for name in (getattr(manager, "active_terms", None) or ["joint_pos"])]
+        self.diagnostic_joint_names = tuple(name for t in terms for name in t._joint_names)
         if len(self.diagnostic_joint_names) != self.num_actions:
             raise ValueError("Policy diagnostics require one joint-position action per joint")
+
+        def per_joint(t, field):
+            return torch.as_tensor(getattr(t, field), device=self.device, dtype=torch.float32).expand(
+                self.num_envs, len(t._joint_names))[0]
+
+        self.diagnostic_scales = torch.cat([per_joint(t, "_scale") for t in terms]).abs().clone()
         self.diagnostic_counts = torch.zeros(self.num_actions + 2, device=self.device)
         # The target fence is asymmetric per joint, so runner-clip counts alone
         # cannot see a joint whose target saturates far below the runner clip.
-        self.diagnostic_offsets = torch.as_tensor(
-            term._offset, device=self.device, dtype=torch.float32
-        ).expand(self.num_envs, self.num_actions)[0].clone()
-        target_clip = getattr(term, "_clip", None)
+        self.diagnostic_offsets = torch.cat([per_joint(t, "_offset") for t in terms]).clone()
+        clips = [getattr(t, "_clip", None) for t in terms]
         self.diagnostic_target_clip = (
-            target_clip[0].detach().clone().to(self.device) if target_clip is not None else None
+            torch.cat([c[0].detach().to(self.device) for c in clips]).clone() if all(c is not None for c in clips) else None
         )
         self.diagnostic_target_counts = torch.zeros(self.num_actions + 1, device=self.device)
         # split the fence side: an eversion tail loads the low fence of one crank and the
@@ -149,9 +152,11 @@ class DiagnosticVecEnvWrapper(RslRlVecEnvWrapper):
         sensors = getattr(scene, "sensors", {}) if scene is not None else {}
         self.walk_metrics = None
         if "contact_forces" in sensors:
+            from robonex_walking.tasks.manager_based.robonex_walking.mdp.actions import action_term_slice
             from robonex_walking.tasks.manager_based.robonex_walking.mdp.walk_metrics import (
                 WalkMetrics,
             )
+            self.walk_action_slice = action_term_slice(manager, "joint_pos")
             cfg = self.unwrapped.cfg
             self.walk_metrics = WalkMetrics(
                 self.unwrapped,
@@ -185,7 +190,7 @@ class DiagnosticVecEnvWrapper(RslRlVecEnvWrapper):
         with torch.no_grad():
             self.unwrapped.raw_policy_action = actions.detach().clone()
             if self.walk_metrics is not None:
-                self.walk_metrics.record_action(actions.detach())
+                self.walk_metrics.record_action(actions.detach()[:, self.walk_action_slice])
             reached = torch.zeros_like(actions, dtype=torch.bool)
             if self.clip_actions is not None:
                 reached = actions.abs() >= self.clip_actions

@@ -8,6 +8,7 @@ import torch
 REWARDS = Path(__file__).resolve().parents[1] / (
     "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/mdp/rewards.py"
 )
+ACTIONS = REWARDS.with_name("actions.py")
 
 
 class Base:
@@ -19,6 +20,7 @@ class Base:
 def load():
     tree = ast.parse(REWARDS.read_text())
     nodes = [n for n in tree.body if getattr(n, "name", None) in {"_bounded_square", "action_smoothness_l2"}]
+    nodes += [n for n in ast.parse(ACTIONS.read_text()).body if getattr(n, "name", None) == "action_term_slice"]
     ns = {"torch": torch, "ManagerTermBase": Base, "ManagerBasedRLEnv": object}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "rewards", "exec"), ns)
     return ns["action_smoothness_l2"]

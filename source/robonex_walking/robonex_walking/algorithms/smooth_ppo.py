@@ -132,13 +132,9 @@ def resolve_obs_term_slice(manager, groups: Sequence[str], term: str) -> tuple[i
     return found + (offset,)
 
 
-def resolve_action_scales(action_manager, term: str, expected=None) -> torch.Tensor:
+def _term_scales(action_manager, term: str) -> tuple[list[str], torch.Tensor]:
     action_term = action_manager.get_term(term)
     names = list(action_term._joint_names)
-    if int(action_manager.total_action_dim) != len(names):
-        raise RuntimeError(
-            f"action vector has {action_manager.total_action_dim} values but term {term!r} drives {len(names)} joints"
-        )
     live = torch.as_tensor(action_term._scale, dtype=torch.float32).detach().cpu()
     if live.dim() == 0:
         live = live.expand(len(names))
@@ -146,7 +142,23 @@ def resolve_action_scales(action_manager, term: str, expected=None) -> torch.Ten
         if (live - live[:1]).abs().max().item() > 0.0:
             raise RuntimeError(f"action term {term!r} has per-environment scales")
         live = live[0]
-    live = live.reshape(-1).clone()
+    return names, live.reshape(-1).clone()
+
+
+def resolve_action_scales(action_manager, term, expected=None) -> torch.Tensor:
+    terms = (term,) if isinstance(term, str) else tuple(term)
+    active = getattr(action_manager, "active_terms", None)
+    if len(terms) > 1 and active is not None and list(active) != list(terms):
+        raise RuntimeError(f"action terms {list(terms)} are not the action vector's terms in order {list(active)}")
+    names, parts = [], []
+    for name in terms:
+        term_names, term_live = _term_scales(action_manager, name)
+        names += term_names
+        parts.append(term_live)
+    if int(action_manager.total_action_dim) != len(names):
+        label = f"term {terms[0]!r} drives" if len(terms) == 1 else f"terms {list(terms)} drive"
+        raise RuntimeError(f"action vector has {action_manager.total_action_dim} values but {label} {len(names)} joints")
+    live = torch.cat(parts)
     if expected is None:
         return live
     if isinstance(expected, Mapping):

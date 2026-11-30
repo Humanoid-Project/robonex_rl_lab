@@ -40,7 +40,7 @@ class SigmaExperimentTests(unittest.TestCase):
     def setUp(self):
         self.rewards = load_definitions(
             TASK / "mdp/rewards.py", {"_bounded_square", "_saturate", "action_rate_l2_bounded"},
-            {"torch": torch, "ManagerBasedRLEnv": object},
+            load_definitions(TASK / "mdp/actions.py", {"action_term_slice"}, {"torch": torch, "ManagerBasedRLEnv": object}),
         )
         self.diagnostics = load_definitions(
             ROOT / "scripts/rsl_rl/train.py",
