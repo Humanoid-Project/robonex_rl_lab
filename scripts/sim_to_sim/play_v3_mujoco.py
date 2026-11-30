@@ -7,6 +7,7 @@ import re
 import sys
 import threading
 import time
+import types
 import zipfile
 from pathlib import Path
 
@@ -47,6 +48,15 @@ EXPECTED_TERMS = (
 )
 TERM_SIZES = {"joint_pos_rel": 12, "joint_vel_rel": 12, "imu_ang_vel": 3, "projected_gravity": 3,
               "velocity_commands": 3, "gait_phase": 2, "actions": 12}
+ARM_TERM = "arm_pos"
+ARM_EXPECTED_TERMS = (
+    ("arm_joint_pos_rel", "delayed_joint_state"),
+    ("arm_joint_vel_rel", "delayed_joint_state"),
+)
+SWING_PAIRS = (
+    ("left_shoulder_pitch_joint", "right_hip_pitch_joint"),
+    ("right_shoulder_pitch_joint", "left_hip_pitch_joint"),
+)
 
 NORMALIZER_EPS = 1.0e-2
 
@@ -226,12 +236,17 @@ class RunContract:
         self.policy_dt = self.sim_dt * self.decimation
         self.model_variant = env.get("model_variant")
         policy = env["observations"]["policy"]
+        extra = [k for k, v in env["actions"].items() if k != "joint_pos" and v is not None]
+        if extra and extra != [ARM_TERM]:
+            raise RuntimeError(f"action terms {extra} besides joint_pos; the player supports only {ARM_TERM}")
+        arm_action = env["actions"][ARM_TERM] if extra else None
+        arm_count = 0 if arm_action is None else len(arm_action["joint_names"])
         self.history_length = int(policy["history_length"])
         if not policy.get("flatten_history_dim", True) or not policy.get("concatenate_terms", True):
             raise RuntimeError("policy observation must be concatenated and history-flattened")
         terms = [(k, v) for k, v in policy.items() if isinstance(v, dict) and "func" in v]
         found = tuple((k, _func_name(v)) for k, v in terms)
-        expected = tuple((name, func) for name, func in EXPECTED_TERMS)
+        expected = tuple((name, func) for name, func in EXPECTED_TERMS + (ARM_EXPECTED_TERMS if arm_count else ()))
         if tuple(n for n, _ in found) != tuple(n for n, _ in expected) or any(
                 not f.startswith(e) for (_, f), (_, e) in zip(found, expected)):
             raise RuntimeError(f"policy observation terms {found} differ from the supported layout {expected}")
@@ -240,7 +255,10 @@ class RunContract:
                 raise RuntimeError(f"observation term {name} has a scale/clip/modifier this player does not apply")
             if int(term.get("history_length", 0)) not in (0, self.history_length):
                 raise RuntimeError(f"observation term {name} has its own history length")
-        self.terms = [(name, TERM_SIZES[name]) for name, _ in terms]
+        sizes = dict(TERM_SIZES)
+        if arm_count:
+            sizes.update({"actions": 12 + arm_count, "arm_joint_pos_rel": arm_count, "arm_joint_vel_rel": arm_count})
+        self.terms = [(name, sizes[name]) for name, _ in terms]
         p = dict(terms)
         jp = p["joint_pos_rel"]["params"]
         if jp.get("field") != "pos" or p["joint_vel_rel"]["params"].get("field") != "vel":
@@ -320,6 +338,37 @@ class RunContract:
         frictions = env["events"].get("randomize_joint_friction", {}).get("params", {}).get("friction_range", {})
         self.train_friction = {n: tuple(frictions[n]) for n in self.joint_order if n in frictions}
         self.observation_size = sum(s for _, s in self.terms) * self.history_length
+        self.arm = None if arm_action is None else self._arm_contract(arm_action, p)
+        self.action_size = 12 + arm_count
+
+    def _arm_contract(self, action, terms):
+        if action.get("use_default_offset"):
+            raise RuntimeError(f"{ARM_TERM}: use_default_offset=True is not supported")
+        if not action.get("preserve_order"):
+            raise RuntimeError(f"{ARM_TERM}: the player needs preserve_order=True (the arm articulation order is not known)")
+        order = tuple(action["joint_names"])
+        for name, field in (("arm_joint_pos_rel", "pos"), ("arm_joint_vel_rel", "vel")):
+            params = terms[name]["params"]
+            asset = params["asset_cfg"]
+            if params.get("field") != field or tuple(asset["joint_names"]) != order or not asset.get("preserve_order"):
+                raise RuntimeError(f"{name} does not read the {field} of the {ARM_TERM} joints {order} in order")
+            delay = (int(params.get("min_delay_steps", 0)), int(params.get("max_delay_steps", 1)))
+            if delay != self.joint_delay_range:
+                raise RuntimeError(f"{name} delay {delay} differs from the leg delay {self.joint_delay_range}; "
+                                   "the player applies one joint delay")
+        if action.get("actuation_delay_substeps") is not None:
+            print(f"Note: training used {ARM_TERM} actuation_delay_substeps={action['actuation_delay_substeps']}; "
+                  "the player applies arm targets without that delay", flush=True)
+        return types.SimpleNamespace(
+            joint_order=order,
+            offsets=np.array([action["offset"][n] for n in order], dtype=np.float64),
+            scales=np.array([action["scale"][n] for n in order], dtype=np.float64),
+            clip_low=np.array([action["clip"][n][0] for n in order], dtype=np.float64),
+            clip_high=np.array([action["clip"][n][1] for n in order], dtype=np.float64),
+            slew_enabled=bool(action.get("slew_enabled", True)),
+            slew_max_speed=float(action.get("max_speed", 6.0)),
+            slew_max_accel=float(action.get("max_accel", 120.0)),
+        )
 
     def _resolve_order(self, names, preserve_order):
         if preserve_order:
@@ -393,6 +442,39 @@ class ActionPipeline:
         return clipped.astype(np.float32), targets
 
 
+class ArmPipeline:
+    def __init__(self, arm, runner_clip, policy_dt, slew):
+        self.a = arm
+        self.runner_clip = runner_clip
+        self.policy_dt = policy_dt
+        self.slew = slew
+        self.reset()
+
+    def reset(self):
+        self.slew_position = np.zeros(len(self.a.joint_order))
+        self.slew_velocity = np.zeros(len(self.a.joint_order))
+        self.calls = 0
+        self.runner_clipped = 0
+        self.target_clipped = 0
+
+    def apply(self, raw):
+        raw = np.asarray(raw, dtype=np.float64)
+        if not np.isfinite(raw).all():
+            raise RuntimeError("policy arm output is not finite")
+        clipped = raw if self.runner_clip is None else np.clip(raw, -self.runner_clip, self.runner_clip)
+        scaled = clipped * self.a.scales + self.a.offsets
+        targets = np.clip(scaled, self.a.clip_low, self.a.clip_high)
+        self.calls += 1
+        self.runner_clipped += int(np.count_nonzero(clipped != raw))
+        self.target_clipped += int(np.count_nonzero(targets != scaled))
+        if self.slew:
+            self.slew_position, self.slew_velocity = slew_limit_step(
+                self.slew_position, self.slew_velocity, targets, self.policy_dt, self.a.slew_max_speed,
+                self.a.slew_max_accel)
+            targets = self.slew_position.copy()
+        return clipped.astype(np.float32), targets
+
+
 def quaternion_to_rpy(q):
     w, x, y, z = q
     roll = math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y))
@@ -427,6 +509,23 @@ class MujocoPlant:
         self.leg_actuators = np.array(self.leg_actuators)
         self.upper_actuators = np.array([a for a in range(model.nu) if a not in set(self.leg_actuators.tolist())],
                                         dtype=int)
+        self.arm_actuators = np.zeros(0, dtype=int)
+        self.arm_qpos_adr = np.zeros(0, dtype=int)
+        self.arm_dof_adr = np.zeros(0, dtype=int)
+        if contract.arm is not None:
+            arm_ids = np.array([required(obj.mjOBJ_JOINT, n) for n in contract.arm.joint_order])
+            arm_actuators = []
+            for name, jid in zip(contract.arm.joint_order, arm_ids):
+                matches = np.flatnonzero(trn == jid)
+                if matches.size != 1:
+                    raise RuntimeError(f"expected one actuator on {name}, got {matches.tolist()}")
+                arm_actuators.append(int(matches[0]))
+            self.arm_actuators = np.array(arm_actuators, dtype=int)
+            self.arm_qpos_adr = model.jnt_qposadr[arm_ids].astype(int)
+            self.arm_dof_adr = model.jnt_dofadr[arm_ids].astype(int)
+        driven = set(self.arm_actuators.tolist())
+        self.held_mask = np.array([a not in driven for a in self.upper_actuators], dtype=bool)
+        self.held_actuators = self.upper_actuators[self.held_mask]
         for a in range(model.nu):
             if model.actuator_trntype[a] != mujoco.mjtTrn.mjTRN_JOINT:
                 raise RuntimeError(f"actuator {a} is not a joint actuator")
@@ -453,6 +552,7 @@ class MujocoPlant:
             raise RuntimeError("upper-body home targets/positions are not the default pose 0")
         if not np.allclose(model.key_ctrl[self.key_id, self.leg_actuators], contract.offsets, atol=1e-6):
             raise RuntimeError("home keyframe leg ctrl differs from the action offsets")
+        self.held_hold = self.upper_hold[self.held_mask]
         self.base_id = required(obj.mjOBJ_BODY, "base_link")
         self.floor_id = required(obj.mjOBJ_GEOM, "floor")
         self.foot_ids = tuple(required(obj.mjOBJ_BODY, n) for n in contract.feet)
@@ -530,11 +630,13 @@ class MujocoPlant:
 
 
 class Controller:
-    def __init__(self, contract, actor, plant, slew, joint_delay, imu_delay):
+    def __init__(self, contract, actor, plant, slew, joint_delay, imu_delay, arm_slew=None):
         self.c = contract
         self.actor = actor
         self.plant = plant
         self.pipeline = ActionPipeline(contract, slew)
+        self.arm_pipeline = None if contract.arm is None else ArmPipeline(
+            contract.arm, contract.runner_clip, contract.policy_dt, slew if arm_slew is None else arm_slew)
         self.history = ObservationHistory(contract.terms, contract.history_length)
         if self.history.expected_size != contract.observation_size:
             raise RuntimeError("observation size mismatch")
@@ -546,8 +648,10 @@ class Controller:
 
     def reset(self, data):
         self.pipeline.reset()
+        if self.arm_pipeline is not None:
+            self.arm_pipeline.reset()
         self.history.reset()
-        self.last_action = np.zeros(12, dtype=np.float32)
+        self.last_action = np.zeros(self.c.action_size, dtype=np.float32)
         self.step = 0
         self.joint_frames = collections.deque(maxlen=self.joint_delay + 1)
         self.imu_frames = collections.deque(maxlen=self.imu_delay + 1)
@@ -566,27 +670,36 @@ class Controller:
     def observation(self, data):
         q = data.qpos[self.plant.qpos_adr] - self.c.offsets
         dq = data.qvel[self.plant.dof_adr].copy()
+        sample = (q, dq)
+        if self.arm_pipeline is not None:
+            sample += (data.qpos[self.plant.arm_qpos_adr].copy(), data.qvel[self.plant.arm_dof_adr].copy())
         if not self.joint_frames:
             for _ in range(self.joint_frames.maxlen):
-                self.joint_frames.append((q, dq))
+                self.joint_frames.append(sample)
         else:
-            self.joint_frames.append((q, dq))
-        q_obs, dq_obs = self.joint_frames[0]
+            self.joint_frames.append(sample)
+        q_obs, dq_obs = self.joint_frames[0][:2]
         gyro, gravity = self.imu_frames[0]
         phase = gait_phase_at(self.step, period=self.c.gait_period, step_dt=self.c.policy_dt)
         if self.c.gait_masked and float(np.linalg.norm(self.command)) <= self.c.gait_deadband:
             phase = np.zeros_like(phase)
         values = {"joint_pos_rel": q_obs, "joint_vel_rel": dq_obs, "imu_ang_vel": gyro, "projected_gravity": gravity,
                   "velocity_commands": self.command, "gait_phase": phase, "actions": self.last_action}
+        if self.arm_pipeline is not None:
+            values["arm_joint_pos_rel"], values["arm_joint_vel_rel"] = self.joint_frames[0][2:]
         frame = np.concatenate([np.asarray(values[name], dtype=np.float32).reshape(-1) for name, _ in self.c.terms])
         return self.history.append(frame).observation()
 
     def act(self, data):
         obs = self.observation(data)
         raw = self.actor(obs)
-        clipped, targets = self.pipeline.apply(raw)
+        clipped, targets = self.pipeline.apply(raw[:12])
         data.ctrl[self.plant.leg_actuators] = targets
         data.ctrl[self.plant.upper_actuators] = self.plant.upper_hold
+        if self.arm_pipeline is not None:
+            arm_clipped, arm_targets = self.arm_pipeline.apply(raw[12:])
+            data.ctrl[self.plant.arm_actuators] = arm_targets
+            clipped = np.concatenate((clipped, arm_clipped))
         self.last_action = clipped
         self.step += 1
         return raw, targets
@@ -695,7 +808,8 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
     stats = {"root_z_min": math.inf, "roll_abs_max": 0.0, "pitch_abs_max": 0.0, "raw_abs_max": 0.0,
              "constraint_error_max": 0.0, "fall_time_s": None, "fall_cause": None, "left_contact": 0,
              "right_contact": 0, "physics_steps": 0, "policy_steps": 0, "upper_dev_max": 0.0}
-    upper_qadr = model.jnt_qposadr[model.actuator_trnid[plant.upper_actuators, 0]] if plant.upper_actuators.size else []
+    upper_qadr = model.jnt_qposadr[model.actuator_trnid[plant.held_actuators, 0]] if plant.held_actuators.size else []
+    arm_stats = ArmStats(plant, contract) if controller.arm_pipeline is not None else None
     status, reason = "timeout", "duration_reached"
     wall_start = time.perf_counter()
     sim_start = data.time
@@ -732,7 +846,9 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
             stats["constraint_error_max"] = max(stats["constraint_error_max"], plant.equality_error(data))
             if len(upper_qadr):
                 stats["upper_dev_max"] = max(stats["upper_dev_max"],
-                                             float(np.max(np.abs(data.qpos[upper_qadr] - plant.upper_hold))))
+                                             float(np.max(np.abs(data.qpos[upper_qadr] - plant.held_hold))))
+            if arm_stats is not None:
+                arm_stats.sample(data)
             feet, illegal = plant.contacts(data)
             stats["left_contact"] += int(feet[0])
             stats["right_contact"] += int(feet[1])
@@ -756,6 +872,7 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
     n = max(1, stats["physics_steps"])
     roll, pitch, yaw = quaternion_to_rpy(data.xquat[plant.base_id])
     p = controller.pipeline
+    arms = {} if arm_stats is None else {"arms": arm_stats.summary(controller.arm_pipeline)}
     return {
         "status": status, "reason": reason, "simulation_time_s": float(data.time),
         "wall_time_s": time.perf_counter() - wall_start,
@@ -773,7 +890,65 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
         "foot_roll_clip_fraction": p.roll_clipped / max(1, p.calls),
         "physics_steps": stats["physics_steps"], "policy_steps": stats["policy_steps"],
         "segments": segments.rows,
+        **arms,
     }
+
+
+class ArmStats:
+    def __init__(self, plant, contract):
+        self.names = list(contract.arm.joint_order)
+        self.qadr = plant.arm_qpos_adr
+        self.actuators = plant.arm_actuators
+        self.count = 0
+        self.dev_sum = np.zeros(len(self.names))
+        self.dev_max = np.zeros(len(self.names))
+        self.force_sum = np.zeros(len(self.names))
+        self.force_max = np.zeros(len(self.names))
+        self.pairs = {}
+        for arm, leg in SWING_PAIRS:
+            if arm in self.names and leg in contract.joint_order:
+                key = arm.replace("_joint", "") + "__" + leg.replace("_joint", "")
+                self.pairs[key] = (int(self.qadr[self.names.index(arm)]),
+                                   int(plant.qpos_adr[list(contract.joint_order).index(leg)]))
+        self.swing = {key: np.zeros(5) for key in self.pairs}
+
+    def sample(self, data):
+        dev = np.abs(np.asarray(data.qpos[self.qadr], dtype=np.float64))
+        force = np.abs(np.asarray(data.actuator_force[self.actuators], dtype=np.float64))
+        self.dev_sum += dev
+        self.dev_max = np.maximum(self.dev_max, dev)
+        self.force_sum += force
+        self.force_max = np.maximum(self.force_max, force)
+        for key, (a, b) in self.pairs.items():
+            x, y = float(data.qpos[a]), float(data.qpos[b])
+            self.swing[key] += (x, y, x * x, y * y, x * y)
+        self.count += 1
+
+    def summary(self, pipeline):
+        n = max(1, self.count)
+        size = max(1, pipeline.calls * len(self.names))
+
+        def per_joint(values):
+            return {name: float(v) for name, v in zip(self.names, values)}
+
+        swing = {}
+        for key, (sx, sy, sxx, syy, sxy) in self.swing.items():
+            var_x, var_y = max(sxx / n - (sx / n) ** 2, 0.0), max(syy / n - (sy / n) ** 2, 0.0)
+            if self.count < 2 or var_x <= 1e-12 or var_y <= 1e-12:
+                swing[key] = None
+            else:
+                swing[key] = float(np.clip((sxy / n - (sx / n) * (sy / n)) / math.sqrt(var_x * var_y), -1.0, 1.0))
+        return {
+            "joints": list(self.names),
+            "slew": bool(pipeline.slew),
+            "runner_clip_fraction": pipeline.runner_clipped / size,
+            "target_clip_fraction": pipeline.target_clipped / size,
+            "dev_mean_rad": per_joint(self.dev_sum / n),
+            "dev_max_rad": per_joint(self.dev_max),
+            "actuator_force_abs_mean_nm": per_joint(self.force_sum / n),
+            "actuator_force_abs_max_nm": per_joint(self.force_max),
+            "swing_corr": swing,
+        }
 
 
 def parse_args(argv=None):
@@ -824,7 +999,7 @@ def main(argv=None):
     leg_order, leg_order_source = resolve_leg_order(args.checkpoint.parent, root / "ver3" / "ver3_constants.json")
     contract = RunContract(args.checkpoint.parent, leg_order)
     state = load_state_dict(args.checkpoint)
-    actor = ActorMLP(state, contract.agent, contract.observation_size, 12)
+    actor = ActorMLP(state, contract.agent, contract.observation_size, contract.action_size)
     scene = root / "ver3" / "mujoco" / "robot" / args.scene / "scene.xml"
     model = mujoco.MjModel.from_xml_path(str(scene))
     data = mujoco.MjData(model)
@@ -848,13 +1023,16 @@ def main(argv=None):
         imu_delay = int(round(contract.imu_delay_range[0] * contract.sim_dt / model.opt.timestep))
     else:
         joint_delay, imu_delay = args.obs_delay
-    controller = Controller(contract, actor, plant, slew, joint_delay, imu_delay)
+    arm_slew = None
+    if contract.arm is not None:
+        arm_slew = contract.arm.slew_enabled if args.slew_limit is None else args.slew_limit
+    controller = Controller(contract, actor, plant, slew, joint_delay, imu_delay, arm_slew)
     controller.command[:] = (args.vx, args.vy, args.wz)
     header = {
         "checkpoint": str(args.checkpoint), "trained_variant": contract.model_variant, "scene": str(scene),
         "mujoco_version": mujoco.__version__, "mujoco_dt_s": float(model.opt.timestep),
         "policy_dt_s": contract.policy_dt, "isaac_dt_s": contract.sim_dt, "decimation": contract.decimation,
-        "nu": int(model.nu), "held_upper_actuators": len(plant.upper_actuators),
+        "nu": int(model.nu), "held_upper_actuators": len(plant.held_actuators),
         "observation_terms": [f"{n}:{s}x{contract.history_length}" for n, s in contract.terms],
         "observation_size": contract.observation_size, "joint_order": list(contract.joint_order),
         "joint_order_source": leg_order_source,
@@ -863,6 +1041,9 @@ def main(argv=None):
         "command": [args.vx, args.vy, args.wz] if not args.scenario else args.scenario,
         "trained_command_limits": contract.command_limits,
     }
+    if contract.arm is not None:
+        header.update({"action_size": contract.action_size, "arm_joint_order": list(contract.arm.joint_order),
+                       "arm_slew": bool(arm_slew)})
     reset_flag = threading.Event()
     if args.headless:
         result = simulate(mujoco, model, data, controller, args, HeadlessViewer(), reset_flag)
