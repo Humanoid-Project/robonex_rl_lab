@@ -14,6 +14,11 @@ FEET = ("l_foot", "r_foot")
 CONTACT_FORCE_THRESHOLD = 1.0
 
 
+def _has_ground_probe(env) -> bool:
+    sensors = getattr(getattr(env, "scene", None), "sensors", None)
+    return isinstance(sensors, dict) and "ground_probe" in sensors
+
+
 def _quat_apply(quat: torch.Tensor, vec: torch.Tensor) -> torch.Tensor:
     """Rotate ``vec`` by ``quat`` (w, x, y, z), broadcasting over leading dims."""
     xyz = quat[..., 1:]
@@ -28,6 +33,7 @@ class WalkMetrics:
         rest_height: float,
         dt: float,
         sole_corners=None,
+        ground_z=None,
     ) -> None:
         self.robot: Articulation = env.scene["robot"]
         self.sensor: ContactSensor = env.scene.sensors["contact_forces"]
@@ -45,6 +51,9 @@ class WalkMetrics:
             if sole_corners is not None
             else None
         )
+        if ground_z is None and _has_ground_probe(env):
+            from .terrain import ground_z
+        self.ground_z = ground_z
         self.step = None
         self.log: dict[str, torch.Tensor] = {}
         self._reset_state()
@@ -129,7 +138,7 @@ class WalkMetrics:
             self.started |= fresh
 
         body_pos = self.robot.data.body_pos_w[:, self.body_ids, :]
-        height = body_pos[:, :, 2] - env.scene.env_origins[:, 2].unsqueeze(1) - self.rest_height
+        height = body_pos[:, :, 2] - self._ground(env, body_pos[:, :, :2]) - self.rest_height
         # The origin sits 0.151 m behind the toe, so pitching the foot down lifts the
         # origin without lifting the sole. Track the lowest sole corner as well, or a
         # policy can score full clearance with its toe still on the ground.
@@ -139,11 +148,10 @@ class WalkMetrics:
             corners = self.sole_corners.view(1, 1, -1, 3).expand(
                 quat.shape[0], quat.shape[1], -1, -1
             )
-            corner_z = _quat_apply(
+            corner_w = body_pos.unsqueeze(2) + _quat_apply(
                 quat.expand(-1, -1, corners.shape[2], -1), corners
-            )[..., 2]
-            sole = (body_pos[:, :, 2].unsqueeze(-1) + corner_z).amin(dim=-1)
-            sole = sole - env.scene.env_origins[:, 2].unsqueeze(1)
+            )
+            sole = (corner_w[..., 2] - self._ground(env, corner_w[..., :2])).amin(dim=-1)
             self.swing_peak_sole = torch.where(
                 airborne, torch.maximum(self.swing_peak_sole, sole), self.swing_peak_sole
             )
@@ -231,6 +239,12 @@ class WalkMetrics:
             self.since_last_td[simultaneous] = 0.0
 
         self.prev_contact = contact
+
+    def _ground(self, env: ManagerBasedRLEnv, xy: torch.Tensor) -> torch.Tensor:
+        if self.ground_z is not None:
+            return self.ground_z(env, xy)
+        origin_z = env.scene.env_origins[:, 2]
+        return origin_z.reshape(-1, *([1] * (xy.dim() - 2))).expand(xy.shape[:-1])
 
     @staticmethod
     def _moving_mask(env: ManagerBasedRLEnv, deadband: float = 0.05):
