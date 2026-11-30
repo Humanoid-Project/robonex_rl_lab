@@ -687,7 +687,7 @@ def test_rough_terrain_cfg_values(dumps):
         assert subs[name]["slope_range"] == (0.0, 0.27)
     assert subs["slope_up"]["inverted"] is True and subs["slope_down"]["inverted"] is False
     for name in ("stairs_up", "stairs_down"):
-        assert subs[name]["step_height_range"] == (0.0, 0.05)
+        assert subs[name]["step_height_range"] == (0.0, 0.03)
         assert subs[name]["step_width"] >= 0.3
     assert subs["stairs_up"]["function"].endswith(":inverted_pyramid_stairs_terrain")
     assert subs["stairs_down"]["function"].endswith(":pyramid_stairs_terrain")
@@ -752,7 +752,7 @@ def test_generated_terrain_has_the_planned_split_and_maxima():
     metric = out["metric"]
     assert all(v == 0.0 for v, _ in metric["flat"])
     for kind, top, tol in (("rough", 0.03, 0.0005), ("slope_up", 0.27, 0.011), ("slope_down", 0.27, 0.011),
-                           ("stairs_up", 0.05, 0.0005), ("stairs_down", 0.05, 0.0005)):
+                           ("stairs_up", 0.03, 0.0005), ("stairs_down", 0.03, 0.0005)):
         values = [v for v, _ in metric[kind]]
         assert max(values) <= top + tol, (kind, values)
         assert values[-1] >= 0.8 * top, (kind, values)
