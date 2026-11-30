@@ -307,14 +307,22 @@ class DiagnosticOnPolicyRunner(OnPolicyRunner):
             self.writer.add_scalar(name, value, locs["it"])
 
 
-def joint_order_record(task, usd_path, action_joint_names, articulation_joint_names, body_names):
-    return {
+def joint_order_record(task, usd_path, action_joint_names, articulation_joint_names, body_names, action_terms=None):
+    record = {
         "task": task,
         "usd_path": None if usd_path is None else str(usd_path),
         "action_joint_names": [str(n) for n in action_joint_names],
         "articulation_joint_names": [str(n) for n in articulation_joint_names],
         "body_names": [str(n) for n in body_names],
     }
+    terms = [(str(name), [str(n) for n in names]) for name, names in (action_terms or ())]
+    if len(terms) > 1:
+        if terms[0][1] != record["action_joint_names"]:
+            raise ValueError("the first action term %s drives %s, not the leg joints %s"
+                             % (terms[0][0], terms[0][1], record["action_joint_names"]))
+        record["action_terms"] = [{"name": name, "joint_names": names} for name, names in terms]
+        record["policy_action_joint_names"] = [n for _, names in terms for n in names]
+    return record
 
 
 def ver3_constants_path(usd_path):
@@ -418,6 +426,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             env.unwrapped.action_manager.get_term("joint_pos")._joint_names,
             robot.joint_names,
             robot.body_names,
+            [(name, env.unwrapped.action_manager.get_term(name)._joint_names)
+             for name in env.unwrapped.action_manager.active_terms],
         )
         problem = policy_order_problem(record)
         if problem is not None:

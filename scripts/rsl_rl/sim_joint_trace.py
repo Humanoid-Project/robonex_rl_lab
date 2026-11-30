@@ -68,6 +68,7 @@ from rsl_rl.runners import OnPolicyRunner
 
 import isaaclab.utils.math as math_utils
 import robonex_walking.tasks  # noqa: F401
+from action_terms import action_blocks, term_rows
 from deploy_effects import (
     BASE_COM_EVENT,
     BASE_LOAD_EVENT,
@@ -109,12 +110,33 @@ def upper_trace_joints(joint_names, action_joint_names, actuated_joint_names):
     return [n for n in joint_names if n not in action and n in actuated]
 
 
-def upper_trace_header(names):
+def upper_trace_header(names, action_names=()):
     header = ["t_s", "step"]
     for name in names:
         short = name.replace("_joint", "")
         header += [f"{short}.pos", f"{short}.vel", f"{short}.target", f"{short}.torque"]
+        if name in action_names:
+            header += [f"{short}.raw_action", f"{short}.clip_excess"]
     return header
+
+
+def extra_action_columns(upper_names, blocks, device):
+    columns = {}
+    for name, term, block in blocks:
+        scale, offset, low, high = term_rows(term, device)
+        for j, joint in enumerate(term._joint_names):
+            if joint in upper_names:
+                columns[str(joint)] = (name, block, j, scale[0, j], offset[0, j],
+                                       None if low is None else low[0, j], None if high is None else high[0, j])
+    return columns
+
+
+def extra_action_values(column, raw, runner_clip):
+    _, block, j, scale, offset, low, high = column
+    value = raw[block][j]
+    pre = offset + scale * torch.clamp(value, -runner_clip, runner_clip)
+    excess = torch.zeros_like(pre) if low is None else pre - torch.clamp(pre, low, high)
+    return [round(float(value), 5), round(float(excess), 6)]
 
 
 def upper_trace_path(out):
@@ -219,6 +241,8 @@ def main():
 
     asset = unwrapped.scene["robot"]
     action_term = unwrapped.action_manager.get_term("joint_pos")
+    blocks = action_blocks(unwrapped.action_manager)
+    leg_slice = blocks[0][2]
     joint_names = list(action_term._joint_names)
     joint_ids = action_term._joint_ids
     if isinstance(joint_ids, slice):
@@ -265,6 +289,10 @@ def main():
     runner_clip = float(agent_cfg.clip_actions) if agent_cfg.clip_actions else float("inf")
     print(f"[trace] clip={None if clip is None else tuple(clip.shape)} "
           f"scale={tuple(act_scale.shape)} offset={tuple(act_offset.shape)}")
+    extra_columns = extra_action_columns(upper_names, blocks[1:], unwrapped.device)
+    if blocks[1:]:
+        print(f"[trace] action terms {[b[0] for b in blocks]}; legs {leg_slice}; "
+              f"extra raw/clip columns in the upper csv for {sorted(extra_columns)}")
 
     short = [n.replace("_joint", "") for n in joint_names]
     header = ["t_s", "step", "dt_ms", "ramp", "cmd_vx", "cmd_vy", "cmd_wz",
@@ -318,7 +346,8 @@ def main():
             command = command_at(max(0, step - args_cli.warmup_steps) * dt)
             forced[:] = torch.tensor(command, device=unwrapped.device)
             actions = policy(obs)
-            raw = actions[idx].clone()
+            raw_all = actions[idx].clone()
+            raw = raw_all[leg_slice]
             obs, _, dones, _ = env.step(actions)
             state = terminal.pop() if terminal else None
             if step < args_cli.warmup_steps:
@@ -383,6 +412,8 @@ def main():
                 upper_row = [round(n * dt, 4), n]
                 for j in range(len(upper_ids)):
                     upper_row += [round(float(v), 5) for v in state["upper"][:, j]]
+                    if upper_names[j] in extra_columns:
+                        upper_row += extra_action_values(extra_columns[upper_names[j]], raw_all, runner_clip)
                 upper_rows.append(upper_row)
 
     out = os.path.abspath(args_cli.out)
@@ -423,6 +454,11 @@ def main():
         "upper_joints": upper_names,
         "upper_csv": upper_trace_path(out) if upper_names else None,
     }
+    if blocks[1:]:
+        meta["action_terms"] = [{"name": name, "joint_names": [str(n) for n in term._joint_names],
+                                 "start": 0 if block.start is None else int(block.start),
+                                 "stop": int(block.stop) if block.stop is not None else None}
+                                for name, term, block in blocks]
     meta_path = out + ".meta.json"
     with open(meta_path + ".partial", "w", encoding="utf-8") as handle:
         json.dump(meta, handle, indent=2)
@@ -436,7 +472,7 @@ def main():
     if upper_names:
         with open(upper_trace_path(out), "w", newline="") as handle:
             writer = csv.writer(handle)
-            writer.writerow(upper_trace_header(upper_names))
+            writer.writerow(upper_trace_header(upper_names, extra_columns))
             writer.writerows(upper_rows)
         print(f"wrote {len(upper_rows)} rows of {len(upper_names)} upper joints to {upper_trace_path(out)}")
     env.close()

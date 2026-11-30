@@ -33,6 +33,9 @@ def apply_training_env_cfg(env_cfg, checkpoint):
         saved = yaml.load(handle, Loader=_SavedCfgLoader)
     for key in ("viewer", "log_dir", "seed"):
         saved.pop(key, None)
+    problem = action_term_set_problem(saved.get("actions"), env_cfg_action_terms(env_cfg))
+    if problem is not None:
+        raise ValueError(f"{path}: {problem}; evaluate with the task the run was trained on")
     _add_trained_params(env_cfg, saved)
     update_class_from_dict(env_cfg, saved)
     remap_moved_usd(env_cfg)
@@ -54,6 +57,23 @@ def apply_training_env_cfg(env_cfg, checkpoint):
             if not name.startswith("_"):
                 _drop_untrained_params(term, trained_group.get(name))
     return path
+
+
+def env_cfg_action_terms(env_cfg):
+    actions = getattr(env_cfg, "actions", None)
+    if actions is None:
+        return None
+    return [name for name, term in vars(actions).items() if not name.startswith("_") and term is not None]
+
+
+def action_term_set_problem(saved_actions, live_terms):
+    if not isinstance(saved_actions, dict) or live_terms is None:
+        return None
+    trained = [name for name, term in saved_actions.items() if term is not None]
+    live = list(live_terms)
+    if set(trained) == set(live):
+        return None
+    return "action terms trained %s, task builds %s" % (sorted(trained), sorted(live))
 
 
 def _drop_untrained_params(term, trained):
@@ -359,6 +379,16 @@ def robot_identity(usd_path):
     return ROBOT_VERSION_ALIASES.get(match.group(1), match.group(1)), match.group(2)
 
 
+def saved_action_terms(checkpoint):
+    path = pathlib.Path(checkpoint).resolve().parent / "params" / "env.yaml"
+    if not path.is_file():
+        return None
+    with path.open() as handle:
+        saved = yaml.load(handle, Loader=_SavedCfgLoader) or {}
+    actions = saved.get("actions")
+    return None if not isinstance(actions, dict) else {k: v for k, v in actions.items() if v is not None}
+
+
 def saved_robot(checkpoint):
     path = pathlib.Path(checkpoint).resolve().parent / "params" / "env.yaml"
     if not path.is_file():
@@ -402,6 +432,9 @@ def check_robot_identity(registry_cfg, env_cfg, checkpoint, cross_plant=False):
         registry_cfg.scene.robot.spawn.usd_path, live_joints, trained_usd, trained_joints, cross_plant)
     for line in warnings:
         print("[robot identity] %s" % line, flush=True)
+    problem = action_term_set_problem(saved_action_terms(checkpoint), env_cfg_action_terms(registry_cfg))
+    if problem is not None:
+        refusals.append(problem)
     if refusals:
         raise SystemExit("robot identity: " + "; ".join(refusals))
     return {
@@ -441,12 +474,22 @@ def limit_step(position, velocity, target, dt, max_speed, max_accel):
 
 
 def install_slew_limiter(unwrapped, max_speed=DEPLOY_MAX_SPEED, max_accel=DEPLOY_MAX_ACCEL):
-    term = unwrapped.action_manager.get_term("joint_pos")
-    if hasattr(term, "_slew_position") and getattr(term.cfg, "slew_enabled", True):
-        raise ValueError("the action term already applies the deploy slew limiter; do not add a second one")
+    manager = unwrapped.action_manager
+    names = list(getattr(manager, "active_terms", None) or ["joint_pos"])
+    terms = [manager.get_term(name) for name in names]
+    for name, term in zip(names, terms):
+        if hasattr(term, "_slew_position") and getattr(term.cfg, "slew_enabled", True):
+            label = "the action term" if names == ["joint_pos"] else f"the action term {name!r}"
+            raise ValueError(f"{label} already applies the deploy slew limiter; do not add a second one")
+        if hasattr(term, "_slew_position") and (term.cfg.max_speed != max_speed or term.cfg.max_accel != max_accel):
+            label = "the action term's" if names == ["joint_pos"] else f"the action term {name}'s"
+            raise ValueError(f"{label} slew stage has different limits from the deploy limiter")
+    states = {name: _install_term_slew_limiter(unwrapped, term, max_speed, max_accel) for name, term in zip(names, terms)}
+    return states[names[0]] if len(names) == 1 else states
+
+
+def _install_term_slew_limiter(unwrapped, term, max_speed, max_accel):
     if hasattr(term, "_slew_position"):
-        if term.cfg.max_speed != max_speed or term.cfg.max_accel != max_accel:
-            raise ValueError("the action term's slew stage has different limits from the deploy limiter")
         term.cfg.slew_enabled = True
         term.reset()
         return {"position": term._slew_position, "velocity": term._slew_velocity}
@@ -634,18 +677,29 @@ def apply_push_interval(env_cfg, interval=None):
 
 def apply_actuation_delay(env_cfg, pin=None):
     term = getattr(env_cfg.actions, "joint_pos", None)
+    extra = [(name, other) for name, other in vars(env_cfg.actions).items()
+             if name != "joint_pos" and not name.startswith("_") and other is not None]
     if pin is not None:
         if term is None or not hasattr(term, "actuation_delay_substeps"):
             raise KeyError("the joint_pos action term has no actuation_delay_substeps to pin")
+        missing = [name for name, other in extra if not hasattr(other, "actuation_delay_substeps")]
+        if missing:
+            raise KeyError(f"action terms {missing} have no actuation_delay_substeps to pin with the legs")
         lo, hi = (int(v) for v in pin)
         decimation = int(env_cfg.decimation)
         if not 0 <= lo <= hi <= decimation:
             raise ValueError(f"the actuation delay pin needs 0 <= low <= high <= decimation ({decimation}): {pin}")
         term.actuation_delay_substeps = None if hi == 0 else (lo, hi)
+        for _, other in extra:
+            other.actuation_delay_substeps = term.actuation_delay_substeps
     live = getattr(term, "actuation_delay_substeps", None)
-    return {"source": "training" if pin is None else "pin",
-            "substeps": None if live is None else [int(v) for v in live],
-            "physics_dt": float(env_cfg.sim.dt)}
+    out = {"source": "training" if pin is None else "pin",
+           "substeps": None if live is None else [int(v) for v in live],
+           "physics_dt": float(env_cfg.sim.dt)}
+    if extra:
+        out["terms"] = {name: (None if getattr(other, "actuation_delay_substeps", None) is None
+                               else [int(v) for v in other.actuation_delay_substeps]) for name, other in extra}
+    return out
 
 
 def apply_imu_delay_pin(env_cfg, steps=None, sensor="imu"):

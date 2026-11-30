@@ -51,7 +51,7 @@ class UpperTraceTest(unittest.TestCase):
         self.assertIn('parser.add_argument("--upper_joints", action="store_true"', text)
         main = ast.unparse(next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "main"))
         self.assertIn("raise SystemExit('--upper_joints: the robot has no actuated joint", main)
-        self.assertIn("writer.writerow(upper_trace_header(upper_names))", main)
+        self.assertIn("writer.writerow(upper_trace_header(upper_names, extra_columns))", main)
         self.assertEqual(main.count("writer.writerow(header)"), 1)
         self.assertLess(main.index("gym.make("), main.index("if args_cli.upper_joints:"))
         self.assertLess(main.index("env.step(actions)"), main.index("upper_rows.append(upper_row)"))

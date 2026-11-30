@@ -92,6 +92,7 @@ import torch
 from rsl_rl.runners import OnPolicyRunner
 
 import robonex_walking.tasks  # noqa: F401
+from action_terms import ArmCellStats, action_blocks, extra_action_term_issues, swing_columns, term_config, term_rows
 from deploy_effects import (
     BASE_COM_EVENT,
     BASE_LOAD_EVENT,
@@ -417,6 +418,11 @@ def check_training_config(checkpoint, applied, strict=False):
                     "%s[%s] trained %.9f, evaluating %.9f" % (field, name, trained, value)
                 )
     _check_action_path(action, agent, applied, strict, issues)
+    if applied.get("extra_action_terms") is not None or len(ref.get("actions") or {}) > 1:
+        effects = applied.get("deploy_effects") or {}
+        issues.extend(extra_action_term_issues(
+            ref.get("actions"), applied.get("extra_action_terms"), strict, cli_slew=bool(effects.get("slew_limit")),
+            delay_pinned=(effects.get("actuation_delay") or {}).get("source") == "pin"))
     delay = applied.get("deploy_effects", {}).get("actuation_delay") or {}
     if delay.get("source") != "pin":
         trained_delay = action.get("actuation_delay_substeps")
@@ -594,6 +600,61 @@ def run_transition_cell(name, env, unwrapped, policy, term, forced, joint_names,
     return row
 
 
+def arm_cell_setup(name, term, block, robot, leg_names, device):
+    try:
+        from robonex_walking.tasks.manager_based.robonex_walking.robot_contract_v3 import ARM_RATED_TORQUE as rated
+    except ImportError:
+        rated = {}
+    names = [str(n) for n in term._joint_names]
+    ids = term._joint_ids
+    if isinstance(ids, slice):
+        ids = list(range(robot.num_joints))[ids]
+    ids = [int(i) for i in ids]
+    scale, offset, low, high = term_rows(term, device)
+    articulation = list(robot.joint_names)
+    pairs = {key: (articulation.index(arm), articulation.index(leg))
+             for key, (arm, leg) in swing_columns(names + list(leg_names)).items()
+             if arm in names and leg in leg_names}
+    return {
+        "name": name, "slice": block, "ids": ids, "names": names, "scale": scale, "offset": offset,
+        "clip_low": low, "clip_high": high, "default": robot.data.default_joint_pos[:, ids].clone(),
+        "rated": {n: rated.get(n) for n in names},
+        "swing": pairs,
+        "swing_names": {key: (articulation[a], articulation[l]) for key, (a, l) in pairs.items()},
+    }
+
+
+def new_arm_stats(setup, runner_clip, num_envs, device):
+    return ArmCellStats(setup["names"], setup["scale"], setup["offset"], setup["clip_low"], setup["clip_high"],
+                        runner_clip, setup["default"], setup["rated"], setup["swing_names"], num_envs, device)
+
+
+def update_arm_stats(stats, setup, actions, robot):
+    ids = setup["ids"]
+    pos = robot.data.joint_pos
+    stats.update(actions[:, setup["slice"]], pos[:, ids], robot.data.applied_torque[:, ids],
+                 {key: (pos[:, a], pos[:, l]) for key, (a, l) in setup["swing"].items()})
+
+
+def print_arm_row(name, arms):
+    def short(joint):
+        return None if joint is None else joint.replace("_joint", "")
+
+    dev = arms["dev_max_rad"]
+    dev_joint = max(dev, key=dev.get) if dev else None
+    ratios = {k: v for k, v in arms["torque_max_over_rated"].items() if v is not None}
+    tau_joint = max(ratios, key=ratios.get) if ratios else None
+    swing = " ".join("%s %s" % (key, "n/a" if v["mean"] is None else "%+.2f" % v["mean"])
+                     for key, v in arms["swing_corr"].items())
+    print(
+        "ARMS %-11s dev_max %.3f@%s | tau_max/rated %s@%s | clip %.4f@%s | swing_corr %s"
+        % (name, dev[dev_joint] if dev_joint else float("nan"), short(dev_joint),
+           "%.2f" % ratios[tau_joint] if tau_joint else "n/a", short(tau_joint),
+           arms["clip_frac_max"], short(arms["clip_frac_max_joint"]), swing or "n/a"),
+        flush=True,
+    )
+
+
 def main():
     wanted = expand_cells(args_cli.cells.split(",") if args_cli.cells else list(CELLS))
     unknown = [name for name in wanted if name not in CELLS and name not in TRANSITION_CELLS]
@@ -689,6 +750,11 @@ def main():
     )
 
     action_term = unwrapped.action_manager.get_term("joint_pos")
+    blocks = action_blocks(unwrapped.action_manager)
+    leg_slice = blocks[0][2]
+    extra_blocks = blocks[1:]
+    if len(extra_blocks) > 1:
+        raise SystemExit("eval supports one action term besides joint_pos, got %s" % [b[0] for b in extra_blocks])
     joint_names = list(action_term._joint_names)
     act_scale = torch.as_tensor(action_term._scale, device=unwrapped.device)
     act_offset = torch.as_tensor(action_term._offset, device=unwrapped.device)
@@ -764,6 +830,11 @@ def main():
         "episode_length_s": float(unwrapped.cfg.episode_length_s),
         "gait_period_s": _live_gait_period(unwrapped),
     }
+    arm_setup = None
+    if extra_blocks:
+        arm_name, arm_term, arm_slice = extra_blocks[0]
+        applied["extra_action_terms"] = {arm_name: term_config(arm_term, unwrapped.device)}
+        arm_setup = arm_cell_setup(arm_name, arm_term, arm_slice, robot, joint_names, unwrapped.device)
     meta = {
         "checkpoint": checkpoint,
         "checkpoint_sha256_16": digest,
@@ -853,12 +924,14 @@ def main():
         peak_error = torch.zeros((), device=unwrapped.device)
         peak_tilt = torch.zeros((), device=unwrapped.device)
         target = torch.tensor(command, device=unwrapped.device)
+        arm_stats = None if arm_setup is None else new_arm_stats(arm_setup, agent_cfg.clip_actions, unwrapped.num_envs,
+                                                                 unwrapped.device)
         for step in range(args_cli.warmup_steps + args_cli.measure_steps):
             actions = policy(obs)
             obs, _, _, _ = env.step(actions)
             forced[:] = target
             # replicate the deployed pipeline: runner clip, scale+offset, then the target fence
-            pre = torch.clamp(actions, -agent_cfg.clip_actions, agent_cfg.clip_actions)
+            pre = torch.clamp(actions[:, leg_slice], -agent_cfg.clip_actions, agent_cfg.clip_actions)
             pre = pre * act_scale + act_offset
             below = pre < clip_low
             above = pre > clip_high
@@ -920,6 +993,8 @@ def main():
             peak_tilt = torch.maximum(peak_tilt, torch.where(alive, tilt, torch.zeros_like(tilt)).amax())
             ever_failed |= step_failed
             counted += 1.0
+            if arm_stats is not None:
+                update_arm_stats(arm_stats, arm_setup, actions, robot)
 
         counted = torch.clamp(counted, min=1.0)
         row = {k.split("/", 1)[-1]: v for k, v in metrics.take_log().items() if k.startswith("Gait/")}
@@ -964,6 +1039,8 @@ def main():
         )
         row["min_margin_rad_min_joint"] = joint_names[int(min_margin.argmin())]
         row["command"] = list(command)
+        if arm_stats is not None:
+            row["arms"] = {"term": arm_setup["name"], **arm_stats.summary()}
         results[name] = row
         print(
             "CELL %-11s cmd %+.2f/%+.2f/%+.2f got %+.3f/%+.3f/%+.3f | err %.3f/%.3f/%.3f | "
@@ -978,6 +1055,8 @@ def main():
                row["min_margin_rad_min"], row["min_margin_rad_min_joint"].replace("_joint", "")),
             flush=True,
         )
+        if arm_stats is not None:
+            print_arm_row(name, row["arms"])
 
     inference.__exit__(None, None, None)
 
