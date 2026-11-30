@@ -181,6 +181,8 @@ Evaluates one checkpoint on a fixed grid of velocity commands (`fwd_slow`, `fwd_
 | - | `--actuation_delay` | Training | Actuation delay `LOW HIGH` (physics substeps) |
 | - | `--joint_friction` | Training | Coulomb joint friction `RS02 RS03` (N·m) |
 | - | `--floor_friction` | Training | Foot-floor friction |
+| - | `--terrain_level` | - | Terrain task difficulty row `ROW` or `max`, terrain curriculum off (required on a terrain task) |
+| - | `--terrain_type` | All | Terrain task sub-terrains to keep (e.g. `stairs_up`) |
 | - | `--com_pin` | `0 0 0` | Base CoM offset `X Y Z` (m) |
 | - | `--com_keep_training` | Off | Keep the training CoM randomization |
 | - | `--load_pin` | No load | Base load `FX FY FZ TX TY TZ` (N, N·m) |

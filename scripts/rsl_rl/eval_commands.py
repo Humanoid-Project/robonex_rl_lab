@@ -48,6 +48,11 @@ parser.add_argument("--joint_friction", type=float, nargs=2, default=None, metav
 parser.add_argument("--floor_friction", type=float, default=None, metavar="MU",
                     help="Pin the foot-floor friction: robot shapes and ground material both at MU, so the contact sees MU "
                          "under any combine mode")
+parser.add_argument("--terrain_level", type=str, default=None, metavar="ROW|max",
+                    help="Terrain tasks: evaluate every env at this generator difficulty row (max = hardest), "
+                         "terrain curriculum off; required on a terrain task, refused on a flat one")
+parser.add_argument("--terrain_type", type=str, nargs="+", default=None, metavar="NAME",
+                    help="Terrain tasks: keep only these sub-terrains (e.g. stairs_up), with --terrain_level")
 parser.add_argument("--com_pin", type=float, nargs=3, default=None, metavar=("X", "Y", "Z"),
                     help="Fix the base CoM offset from nominal (m) on every env; default without this flag: nominal (0 0 0)")
 parser.add_argument("--com_keep_training", action="store_true",
@@ -99,6 +104,7 @@ from deploy_effects import (
     apply_imu_delay_pin,
     apply_push_interval,
     apply_base_load_pin,
+    apply_terrain_eval,
     apply_training_env_cfg,
     check_robot_identity,
     pin_floor_friction,
@@ -636,6 +642,8 @@ def main():
     if args_cli.joint_friction is not None:
         levels = dict(zip(("rs02", "rs03"), args_cli.joint_friction))
         friction_pinned = pin_joint_friction(env_cfg, levels, randomize_joint_coulomb_friction)
+    terrain_eval = apply_terrain_eval(env_cfg, args_cli.terrain_level, args_cli.terrain_type)
+    print(f"[eval] terrain: {terrain_eval}")
     floor_friction = pin_floor_friction(env_cfg, args_cli.floor_friction)
     print(f"[eval] floor friction: {floor_friction}")
     base_com = apply_base_com_pin(env_cfg, args_cli.com_pin, com_template, args_cli.com_keep_training)
@@ -721,6 +729,7 @@ def main():
             "gravity_bias": gravity_bias,
             "joint_friction_pin_nm": friction_pinned,
             "floor_friction": floor_friction,
+            "terrain": terrain_eval,
             "base_com": base_com,
             "base_load": base_load,
             "joint_zero_offset": joint_zero,

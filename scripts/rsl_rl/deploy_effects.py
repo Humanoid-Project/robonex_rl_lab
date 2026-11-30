@@ -134,10 +134,53 @@ def pin_floor_friction(env_cfg, mu):
         raise KeyError(f"the env has no {FLOOR_FRICTION_EVENT} event to pin")
     term.params["static_friction_range"] = (float(mu), float(mu))
     term.params["dynamic_friction_range"] = (float(mu), float(mu))
-    material = env_cfg.scene.ground.spawn.physics_material
+    ground = getattr(env_cfg.scene, "ground", None)
+    if ground is not None:
+        material = ground.spawn.physics_material
+    else:
+        material = env_cfg.scene.terrain.physics_material
     material.static_friction = float(mu)
     material.dynamic_friction = float(mu)
     return {"mu": float(mu), "ground_combine": material.friction_combine_mode}
+
+
+TERRAIN_CURRICULUM_TERM = "terrain_levels"
+
+
+def apply_terrain_eval(env_cfg, level=None, sub_terrains=None):
+    terrain = getattr(env_cfg.scene, "terrain", None)
+    generator = getattr(terrain, "terrain_generator", None) if terrain is not None else None
+    if generator is None or getattr(terrain, "terrain_type", None) != "generator":
+        if level is not None or sub_terrains:
+            raise ValueError("--terrain_level / --terrain_type need a task with a generated terrain")
+        return None
+    if level is None:
+        raise ValueError("a terrain task is evaluated at one difficulty row: pass --terrain_level ROW or max")
+    rows = int(generator.num_rows)
+    row = rows - 1 if str(level) == "max" else int(level)
+    if not 0 <= row < rows:
+        raise ValueError(f"--terrain_level {level} is outside the generator rows 0..{rows - 1}")
+    if sub_terrains:
+        unknown = [name for name in sub_terrains if name not in generator.sub_terrains]
+        if unknown:
+            raise ValueError(f"unknown sub-terrains {unknown}; the task has {list(generator.sub_terrains)}")
+        generator.sub_terrains = {k: v for k, v in generator.sub_terrains.items() if k in sub_terrains}
+    low, high = (float(v) for v in generator.difficulty_range)
+    band = (low + (high - low) * row / rows, low + (high - low) * (row + 1) / rows)
+    generator.difficulty_range = band
+    generator.curriculum = True
+    terrain.max_init_terrain_level = rows - 1
+    curriculum = getattr(env_cfg, "curriculum", None)
+    disabled = curriculum is not None and getattr(curriculum, TERRAIN_CURRICULUM_TERM, None) is not None
+    if disabled:
+        setattr(curriculum, TERRAIN_CURRICULUM_TERM, None)
+    return {
+        "row": row,
+        "rows": rows,
+        "difficulty_range": [band[0], band[1]],
+        "sub_terrains": list(generator.sub_terrains),
+        "curriculum_disabled": disabled,
+    }
 
 
 BASE_COM_EVENT = "randomize_base_com"
