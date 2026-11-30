@@ -59,7 +59,7 @@ def test_ver3_run_is_refused_before_can_while_17_and_22_are_blocked(modules, mon
     assert run.error is not None
     text = str(run.error)
     assert "17 left shoulder roll (RS10P)" in text and "22 right shoulder roll (RS10P)" in text
-    assert "kp/kd decode range is unresolved" in text and "not even an idle stop" in text
+    assert "kp/kd decode range is unresolved" in text and "only stop and parameter-read frames" in text
     assert run.opened == [] and run.control_log == []
 
 
@@ -106,7 +106,7 @@ def test_ver3_without_placeholder_consent_is_refused(modules, monkeypatch, tmp_p
     assert run.error is not None and "placeholder limits" in str(run.error) and run.opened == []
 
 
-def test_stop_idle_motors_sends_nothing_to_17_and_22():
+def test_stop_idle_motors_sends_stop_frames_to_17_and_22_too():
     sender = can.Bus(channel="block_idle_virtual", interface="virtual")
     listener = can.Bus(channel="block_idle_virtual", interface="virtual")
     try:
@@ -123,14 +123,11 @@ def test_stop_idle_motors_sends_nothing_to_17_and_22():
     finally:
         sender.shutdown()
         listener.shutdown()
-    assert 17 not in stopped and 22 not in stopped and not {17, 22} & seen
-    assert 16 in seen or 21 in seen
+    assert {17, 22} <= set(stopped) and {17, 22} <= seen
 
 
-def test_real_to_mujoco_refuses_a_blocked_motor_in_its_argument_check():
-    _, problems = real_to_mujoco.validate_args(type("A", (), {"motor_ids": [1, 22]})())
-    assert any("22 right shoulder roll (RS10P)" in problem for problem in problems)
-    _, problems = real_to_mujoco.validate_args(type("A", (), {"motor_ids": [1, 21]})())
+def test_real_to_mujoco_may_read_and_stop_the_rs10p_motors():
+    _, problems = real_to_mujoco.validate_args(type("A", (), {"motor_ids": [1, 17, 22]})())
     assert not problems
 
 

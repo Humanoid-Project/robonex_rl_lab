@@ -194,9 +194,9 @@ def test_joint_probe_idle_stop_respects_variant(tmp_path, monkeypatch, capsys):
                 stopped.add(motor_id)
     finally:
         listener.shutdown()
-    assert stopped - {1} == {2, 3, 4, 5, 6, 21, 23, 24, 25}
+    assert stopped - {1} == {2, 3, 4, 5, 6, 21, 22, 23, 24, 25}
     out = capsys.readouterr().out
-    assert "Stop frame first to the other ver2 motors on can0: 2–6, 21, 23–25" in out
+    assert "Stop frame first to the other ver2 motors on can0: 2–6, 21–25" in out
     assert "Stopped: test stop before enable" in out
 
 

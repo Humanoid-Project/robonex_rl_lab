@@ -19,7 +19,7 @@ sys.path.insert(0, str(SCRIPTS_DIR / "sim_to_real"))
 
 from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
 from robonex_common.joints import ALL_MOTORS, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
-from robonex_can import BLOCKED_MOTOR_IDS, DEFAULT_INTERFACE, HOST_ID, JOINT_MAP, blocked_motor_problem, stop_idle_motors
+from robonex_can import DEFAULT_INTERFACE, HOST_ID, JOINT_MAP, blocked_motor_problem, stop_idle_motors
 from robonex_common.models import robot_model
 from bench import VARIANT_IDS, add_placeholder_consent_flag, check_foreign_traffic, format_ids, identity_path, motion_gate
 from safety import (
@@ -159,8 +159,7 @@ def run(args):
     print(f"  worst-case PD torque demand {step_torque:.1f} N·m (continuous rating {limit:g} N·m)")
     variant_ids = VARIANT_IDS[args.robot_model]
     idle_ids = [joint.motor_id for joint in ALL_MOTORS
-                if joint.motor_id in variant_ids and joint.channel == spec.channel and joint.motor_id != mid
-                and joint.motor_id not in BLOCKED_MOTOR_IDS]
+                if joint.motor_id in variant_ids and joint.channel == spec.channel and joint.motor_id != mid]
     print("  The robot must hang so that this joint moves freely; all other motors stay disabled.")
     print(f"  Stop frame first to the other {args.robot_model} motors on {spec.channel}: {format_ids(idle_ids)}")
     print("  Ctrl-C brakes and stops. Keep the emergency stop within reach.")

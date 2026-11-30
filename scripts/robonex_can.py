@@ -60,7 +60,7 @@ def _blocked_label(motor_id):
 
 
 BLOCKED_MOTOR_IDS = {motor_id: _blocked_label(motor_id) for motor_id in COMMON_BLOCKED_MOTOR_IDS}
-BLOCK_NOTE = "deploy sends them no frame at all, not even an idle stop (user, 2026-11-29)"
+BLOCK_NOTE = "deploy sends them only stop and parameter-read frames, never enable, MIT or gains (user, 2026-11-30)"
 
 
 def blocked_motor_problem(motor_ids):
@@ -105,7 +105,7 @@ def stop_idle_motors(buses, active_ids, host_id=HOST_ID, motor_ids=None):
     for joint in ALL_MOTORS:
         if motor_ids is not None and joint.motor_id not in motor_ids:
             continue
-        if joint.motor_id in active_ids or joint.channel not in buses or joint.motor_id in BLOCKED_MOTOR_IDS:
+        if joint.motor_id in active_ids or joint.channel not in buses:
             continue
         Motor(buses[joint.channel], joint.motor_id, SPECS[joint.motor_model], host_id=host_id).stop()
         stopped.append(joint.motor_id)
