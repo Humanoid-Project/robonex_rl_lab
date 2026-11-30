@@ -242,6 +242,31 @@ def saved_action_block(saved_env):
     return yaml.load(saved_env.read_text(), Loader=Loader)["actions"]["joint_pos"]
 
 
+def saved_extra_action_terms(saved_env):
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_constructor("tag:yaml.org,2002:python/tuple", lambda loader, node: tuple(loader.construct_sequence(node)))
+    Loader.add_multi_constructor("", lambda loader, suffix, node: None)
+    actions = (yaml.load(saved_env.read_text(), Loader=Loader) or {}).get("actions") or {}
+    return {name: list((term or {}).get("joint_names") or []) for name, term in actions.items()
+            if name != "joint_pos" and term is not None}
+
+
+def extra_action_refusal(saved_env, extra):
+    if not extra:
+        return None
+    legs = len(saved_action_block(saved_env).get("joint_names") or ())
+    total = legs + sum(len(joints) for joints in extra.values())
+    terms = ", ".join(f"{name} ({len(joints)} joints)" for name, joints in extra.items())
+    return (f"{saved_env}: this policy drives {total} actions ({legs} legs + {terms}); robonex-common has no "
+            f"{total}-action robot profile and robonex-deploy cannot run it yet, so no deploy manifest is written. "
+            f"Arms runs (RoboNex-Walking-V3-Arms-v0 / RoboNex-Walking-V3-Arms-Rough-v0) need the arm-action "
+            f"contract in robonex-common and robonex-deploy first")
+
+
 def saved_roll(action):
     limit = float(action.get("foot_roll_limit") or 0.0)
     if limit <= 0.0:
@@ -431,6 +456,9 @@ def main():
     saved_env = args.checkpoint.expanduser().resolve().parent / "params" / "env.yaml"
     if not saved_env.is_file():
         raise SystemExit(f"{saved_env} is missing; the export cannot be checked against the run")
+    refusal = extra_action_refusal(saved_env, saved_extra_action_terms(saved_env))
+    if refusal is not None:
+        raise SystemExit(refusal)
     ver3_variant = saved_ver3_variant(saved_env)
     if ver3_variant is None:
         offsets, scales, clips = saved_action_normalization(saved_env)

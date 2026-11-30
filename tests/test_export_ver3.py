@@ -22,6 +22,8 @@ V3_USD = "/x/robonex-description/ver3/isaac/{v}/closed_loop_mesh/robonex_ver3_{v
 V2_USD = "/x/robonex-description/ver2/isaac/edu/closed_loop_mesh/robonex_edu_closed_loop_mesh.usd"
 TERMS = ("joint_pos_rel", "joint_vel_rel", "imu_ang_vel", "projected_gravity", "velocity_commands", "gait_phase", "actions")
 CAN_RUN = DESC.is_dir() and COMMON.is_dir()
+ARM_JOINTS = [f"{side}_{role}_joint" for side in ("left", "right")
+              for role in ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll")]
 
 
 def export_module():
@@ -97,6 +99,24 @@ class Ver3ExportUnitTest(unittest.TestCase):
         self.assertIn("trained on", refusal("ver3/mujoco/robot/legs/scene.xml", "ver3", full))
         self.assertIn("not a model of robot ver2_edu", refusal(full, "ver2_edu", "ver2/mujoco/robot/edu/scene.xml"))
         self.assertIsNone(refusal("ver2/mujoco/robot/edu/scene.xml", "ver2_edu", "ver2/mujoco/robot/edu/scene.xml"))
+
+    def test_extra_action_terms_are_read_from_the_saved_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp) / "env.yaml"
+            env = env_dict("ver3", V3_USD.format(v="full"))
+            saved.write_text(yaml.safe_dump(env, sort_keys=False))
+            self.assertEqual(self.export.saved_extra_action_terms(saved), {})
+            self.assertIsNone(self.export.extra_action_refusal(saved, {}))
+            env["actions"]["arm_pos"] = None
+            saved.write_text(yaml.safe_dump(env, sort_keys=False))
+            self.assertEqual(self.export.saved_extra_action_terms(saved), {})
+            env["actions"]["arm_pos"] = {"joint_names": list(ARM_JOINTS)}
+            saved.write_text(yaml.safe_dump(env, sort_keys=False))
+            extra = self.export.saved_extra_action_terms(saved)
+            self.assertEqual(extra, {"arm_pos": list(ARM_JOINTS)})
+            message = self.export.extra_action_refusal(saved, extra)
+            self.assertIn("this policy drives 22 actions (12 legs + arm_pos (10 joints))", message)
+            self.assertIn("no 22-action robot profile", message)
 
 
 @unittest.skipUnless(CAN_RUN, "robonex-description or robonex-common not next to this checkout")
@@ -182,6 +202,16 @@ class Ver3ExportCliTest(unittest.TestCase):
         self.assert_refused(*self.export(run, "--description-model", "ver3/mujoco/robot/full/scene.xml"),
                             "not a model of robot ver2_edu")
         self.assert_refused(*self.export(run, "--task", "RoboNex-Walking-V3-v0"), "--task RoboNex-Walking-V3-v0")
+
+    def test_arms_run_is_refused(self):
+        run = self.run_dir("ver3", V3_USD.format(v="full"), "2026-12-01_00-00-00_WC9s43_arms")
+        env = yaml.safe_load((run / "params" / "env.yaml").read_text())
+        env["actions"]["arm_pos"] = {"joint_names": list(ARM_JOINTS), "scale": {n: 0.25 for n in ARM_JOINTS}}
+        (run / "params" / "env.yaml").write_text(yaml.safe_dump(env, sort_keys=False))
+        proc, output = self.export(run)
+        self.assert_refused(proc, output, "this policy drives 22 actions (12 legs + arm_pos (10 joints))")
+        self.assertIn("RoboNex-Walking-V3-Arms-v0", proc.stderr)
+        self.assert_refused(*self.export(run, "--robot-model", "ver3"), "no 22-action robot profile")
 
     def test_ver3_names_with_a_ver2_usd_are_refused(self):
         run = self.run_dir("ver3", V2_USD, "2026-11-25_00-00-00_W999s43_mix")
