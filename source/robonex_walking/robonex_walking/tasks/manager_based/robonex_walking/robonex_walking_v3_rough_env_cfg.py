@@ -92,6 +92,7 @@ class RoboNexWalkingRoughSceneCfg(RoboNexWalkingSceneCfg):
         max_init_terrain_level=MAX_INIT_TERRAIN_LEVEL,
         collision_group=-1,
         physics_material=RoboNexWalkingSceneCfg().ground.spawn.physics_material,
+        visual_material=None,
         debug_vis=False,
     )
 
