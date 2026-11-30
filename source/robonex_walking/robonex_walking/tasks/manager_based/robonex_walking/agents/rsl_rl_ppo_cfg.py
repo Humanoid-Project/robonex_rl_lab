@@ -5,6 +5,8 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause AND PolyForm-Noncommercial-1.0.0
 
+import dataclasses
+
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import (
     RslRlOnPolicyRunnerCfg,
@@ -84,3 +86,15 @@ class V2EduPPORunnerCfg(PPORunnerCfg):
 @configclass
 class V3PPORunnerCfg(V2EduPPORunnerCfg):
     experiment_name = "robonex_walking_v3"
+
+
+@configclass
+class SmoothArmsPpoAlgorithmCfg(SmoothPpoAlgorithmCfg):
+    action_term: tuple = ("joint_pos", "arm_pos")
+
+
+@configclass
+class V3ArmsPPORunnerCfg(V3PPORunnerCfg):
+    def __post_init__(self):
+        values = {field.name: getattr(self.algorithm, field.name) for field in dataclasses.fields(self.algorithm)}
+        self.algorithm = SmoothArmsPpoAlgorithmCfg(**values)

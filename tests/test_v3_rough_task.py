@@ -584,7 +584,7 @@ def _registrations():
 
 def test_registrations_keep_the_existing_tasks_and_add_the_rough_task():
     regs = dict(_registrations())
-    assert list(regs) == ["RoboNex-Walking-V2-Edu-v0", "RoboNex-Walking-V2-Edu-Lean25-v0",
+    assert list(regs)[:6] == ["RoboNex-Walking-V2-Edu-v0", "RoboNex-Walking-V2-Edu-Lean25-v0",
                           "RoboNex-Walking-V2-Edu-PrivCritic-v0", "RoboNex-Walking-V3-v0", "RoboNex-Walking-V3-Legs-v0",
                           "RoboNex-Walking-V3-Rough-v0"]
     assert "robonex_walking_v3_env_cfg:RoboNexWalkingV3EnvCfg" in regs["RoboNex-Walking-V3-v0"]
