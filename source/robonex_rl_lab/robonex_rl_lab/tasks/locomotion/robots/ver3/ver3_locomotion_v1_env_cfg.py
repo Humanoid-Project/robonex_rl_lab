@@ -22,10 +22,10 @@ from isaaclab.terrains import (
 )
 from isaaclab.utils import configclass
 
-from . import mdp
-from . import robot_contract_v3 as v3
-from .mdp import terrain as terrain_mdp
-from .ver2_locomotion_v0_env_cfg import CurriculumCfg, RewardsCfg, RoboNexWalkingSceneCfg, TerminationsCfg
+from ... import mdp
+from ... import robot_contract_v3 as v3
+from ...mdp import terrain as terrain_mdp
+from ..ver2.ver2_locomotion_v0_env_cfg import CurriculumCfg, RewardsCfg, RoboNexWalkingSceneCfg, TerminationsCfg
 from .ver3_locomotion_v0_env_cfg import ARM_TARGET_MARGIN_RAD, RoboNexVer3LocomotionV0EnvCfg
 
 TILE_M = 8.0

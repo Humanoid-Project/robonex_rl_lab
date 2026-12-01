@@ -6,9 +6,9 @@ from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils import configclass
 
-from . import mdp
-from . import robot_contract_v3 as v3
-from .ver2_locomotion_v0_env_cfg import CONTACT_FORCE_LIMIT_BW, GRAVITY, RoboNexVer2LocomotionV0EnvCfg
+from ... import mdp
+from ... import robot_contract_v3 as v3
+from ..ver2.ver2_locomotion_v0_env_cfg import CONTACT_FORCE_LIMIT_BW, GRAVITY, RoboNexVer2LocomotionV0EnvCfg
 
 _RENAME = dict(v3.V2_TO_V3)
 

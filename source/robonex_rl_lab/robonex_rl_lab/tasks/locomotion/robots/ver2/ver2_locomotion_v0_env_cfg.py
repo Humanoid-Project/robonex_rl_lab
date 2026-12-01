@@ -24,8 +24,8 @@ from isaaclab.utils.noise import GaussianNoiseCfg, NoiseModelWithAdditiveBiasCfg
 from robonex_common.runtime import OBSERVATION_HISTORY_LENGTH
 from robonex_common.runtime import GAIT_PERIOD_S as COMMON_GAIT_PERIOD_S
 
-from . import mdp
-from .robot_contract_v2 import (
+from ... import mdp
+from ...robot_contract_v2 import (
     ACTION_CLIPS,
     ACTION_OFFSETS,
     ACTION_SCALES,
