@@ -63,8 +63,12 @@ PREVIOUS_VER2_BUNDLE_SHA256 = "61b6d3f93bc5cf9f4f9f78df432af598f56fe10854abe6dbf
 PREVIOUS_VER2_EXAMPLE_ROOT = "/home/polygon/humanoid_project/worktrees/desc-ver2-3-old"
 
 
+def _description_text(saved_env):
+    return saved_env.read_text().replace("robonex_description/", "robonex-description/")
+
+
 def trained_on_previous_ver2(saved_env):
-    text = saved_env.read_text()
+    text = _description_text(saved_env)
     if "robonex-description/ver2-3/" in text:
         return True
     if "robonex-description/robots/ver2_description/" in text:
@@ -93,7 +97,7 @@ def check_description_bundle(saved_env, bundle_sha256, previous=None):
 
 
 def trained_description_model(saved_env):
-    text = saved_env.read_text()
+    text = _description_text(saved_env)
     for marker in RETIRED_TRAINED_MODELS:
         if "robonex-description" + marker in text:
             raise SystemExit(f"{saved_env}: trained on the removed robonex-description{marker} model; it cannot be exported")
