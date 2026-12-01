@@ -1,0 +1,34 @@
+services:
+  robonex-rl-lab:
+    env_file: .env.base
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile
+      args:
+        - ISAACLAB_IMAGE=${ISAACLAB_IMAGE}
+        - ROBONEX_RL_LAB_PATH=${ROBONEX_RL_LAB_PATH}
+    image: robonex-rl-lab
+    container_name: robonex-rl-lab
+    environment:
+      - ACCEPT_EULA=Y
+      - PRIVACY_CONSENT=Y
+      - OMNI_KIT_ALLOW_ROOT=1
+      - ROBONEX_DESCRIPTION_ROOT=/workspace/robonex-description
+    volumes:
+      - type: bind
+        source: ../
+        target: ${ROBONEX_RL_LAB_PATH}
+      - type: bind
+        source: ${ROBONEX_DESCRIPTION_HOST_PATH}
+        target: /workspace/robonex-description
+    network_mode: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    entrypoint: bash
+    stdin_open: true
+    tty: true

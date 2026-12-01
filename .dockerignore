@@ -1,0 +1,9 @@
+.git
+logs/
+outputs/
+etc/
+results/
+test-log/
+**/__pycache__/
+**/*.egg-info/
+**/.pytest_cache/
