@@ -95,3 +95,19 @@ def test_legacy_paths(tmp_path):
     assert bridge.description_relative(tmp_path, "robots/v_description/scene.xml") == "robots/v_description/scene.xml"
     with pytest.raises(FileNotFoundError):
         bridge.description_relative(tmp_path, "v/other.xml")
+
+
+def test_included_robot_hash_follows_the_scene_include(tmp_path):
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("isaac_to_mujoco_include", root / "scripts/sim_to_sim/isaac_to_mujoco.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    (tmp_path / "ver2_edu.xml").write_text("<mujoco/>")
+    scene = tmp_path / "scene_edu.xml"
+    scene.write_text('<mujoco><include file="ver2_edu.xml"/></mujoco>')
+    assert module.sibling_robot_hash(scene) == module.file_hash(tmp_path / "ver2_edu.xml")
+    scene.write_text("<mujoco/>")
+    assert module.sibling_robot_hash(scene) is None

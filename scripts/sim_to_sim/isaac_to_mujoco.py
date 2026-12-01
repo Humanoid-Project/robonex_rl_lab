@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+from xml.etree import ElementTree
 from pathlib import Path
 
 try:
@@ -52,8 +53,15 @@ file_hash = sha256_file
 
 
 def sibling_robot_hash(model_path):
-    robot_path = model_path.parent / "robonex.xml"
-    return file_hash(robot_path) if robot_path.is_file() else None
+    try:
+        includes = [element.get("file") for element in ElementTree.parse(model_path).getroot().iter("include")]
+    except (OSError, ElementTree.ParseError):
+        return None
+    for name in includes:
+        robot_path = model_path.parent / name if name else None
+        if robot_path is not None and robot_path.is_file():
+            return file_hash(robot_path)
+    return None
 
 
 def required_id(model, object_type, name):
