@@ -552,6 +552,7 @@ def run_deploy_until_enable(module, monkeypatch, driver_class, telemetry):
     args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, keyboard=False,
                            duration=1.0, telemetry=telemetry)
     try:
+        monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", make_contract().robot_model, raising=False)
         module.run_deploy(Path("policy.onnx"), make_contract(), args)
     except ReachedEnable:
         events.append("reached")

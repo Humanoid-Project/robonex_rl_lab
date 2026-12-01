@@ -256,6 +256,7 @@ def run_read(module, monkeypatch, path, gravity_bc):
     monkeypatch.setattr(module.ImuSource, "stop", lambda self: None)
     FakeSession.instances.clear()
     args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, duration=2.0, telemetry=path, gravity_bc=gravity_bc)
+    monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", make_contract().robot_model, raising=False)
     assert module.run_read(Path("policy.onnx"), make_contract(), args) == 0
     return read_csv(path)
 

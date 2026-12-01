@@ -169,6 +169,7 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
                            duration=2.0, telemetry=path, allow_placeholder_limits=allow_placeholder_limits)
     error = None
     try:
+        monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", contract.robot_model, raising=False)
         module.run_deploy(Path("policy.onnx"), contract, args)
     except RuntimeError as caught:
         error = caught

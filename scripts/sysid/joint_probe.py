@@ -18,6 +18,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(SCRIPTS_DIR / "sim_to_real"))
 
 from robonex_sdk_py.robot.joints import ALL_MOTORS, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
+from robonex_sdk_py.robstride.specs import RATED_TORQUE
 from robonex_can import DEFAULT_INTERFACE, HOST_ID, JOINT_MAP, blocked_motor_problem, stop_idle_motors
 from robot_defs.robot import CONTROL_GAINS_BY_ID, robot_model
 from bench import VARIANT_IDS, add_placeholder_consent_flag, check_foreign_traffic, format_ids, motion_gate, resolve_variant
@@ -35,7 +36,6 @@ from safety import (
 )
 
 MAX_AMPLITUDE_RAD = 0.15
-CONTINUOUS_TORQUE = {"rs02": 6.0, "rs03": 13.0, "rs05": 1.2}
 MAX_TARGET_SPEED = 3.0
 MAX_DURATION_S = 120.0
 LIMIT_MARGIN_RAD = math.radians(3.0)
@@ -140,7 +140,7 @@ def run(args):
     kp_full, kd_full = CONTROL_GAINS_BY_ID[mid]
     kp, kd = kp_full * args.gain_scale, kd_full * args.gain_scale
     step_torque = kp * args.amplitude
-    limit = CONTINUOUS_TORQUE[spec.motor_model]
+    limit = RATED_TORQUE[spec.motor_model]
     if step_torque > limit:
         raise SystemExit(
             f"kp {kp:g} x amplitude {args.amplitude:g} rad can demand {step_torque:.1f} N·m, above the "

@@ -1518,6 +1518,9 @@ def confirm(prompt):
 
 
 def run_read(policy_path, contract, args):
+    refusal = hardware_model_refusal(contract)
+    if refusal:
+        raise RuntimeError(refusal)
     notes = []
     runner = PolicyRunner(policy_path, contract)
     runner.velocity_command[:] = (args.vx, args.vy, args.wz)
@@ -2335,6 +2338,9 @@ def start_deltas_deg(values, reference):
 
 
 def run_deploy(policy_path, contract, args):
+    refusal = hardware_model_refusal(contract)
+    if refusal:
+        raise RuntimeError(refusal)
     notes = []
     verify_common_source(contract)
     runner = PolicyRunner(policy_path, contract)
@@ -2850,6 +2856,7 @@ def parse_args(argv=None):
         "--zero-head",
         action="store_true",
         help=(
+            "Ver.2 only, so not usable with SDK 3 (Ver.2 policies are refused; ver3 always holds the neck). "
             f"Also enable the neck motor (ID {', '.join(str(spec.motor_id) for spec in HOLD_MOTORS)}) "
             "with fixed gains (kp 20, kd 1, not scaled by --gain-scale), move it "
             "slowly to 0 rad with the legs and hold it there for the whole run (not a policy joint; the SDK's "

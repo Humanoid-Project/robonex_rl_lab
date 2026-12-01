@@ -77,3 +77,12 @@ def test_zero_head_reaches_the_run_without_a_common_version_gate(modules, tmp_pa
     assert ptr.main(["--policy", str(policy)]) == 0
     assert ptr.main(["--policy", str(policy), "--zero-head"]) == 0
     assert reached == [False, True]
+
+
+@pytest.mark.parametrize("entry", ["run_deploy", "run_read"])
+def test_run_functions_refuse_a_ver2_contract_themselves(entry, modules):
+    _, ptr = modules
+    contract = make_contract()
+    assert contract.robot_model == "ver2_edu"
+    with pytest.raises(RuntimeError, match="Ver.2 policies are not deployed with SDK 3"):
+        getattr(ptr, entry)(Path("policy.onnx"), contract, SimpleNamespace(vx=0.0, vy=0.0, wz=0.0))

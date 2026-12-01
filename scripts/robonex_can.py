@@ -2,8 +2,12 @@ from functools import lru_cache
 
 from robonex_sdk_py.robot.joints import ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
 from robonex_sdk_py.robot.joints import channel_for_motor_id as channel_for_id
-from robonex_sdk_py.robstride.motor import FeedbackHub, Motor
+from robonex_sdk_py.robstride.motor import FeedbackHub
+from robonex_sdk_py.robstride.motor import Motor as SdkMotor
 from robonex_sdk_py.robstride.protocol import (
+    COMM_DEVICE_ID,
+    COMM_PARAMETER_READ,
+    COMM_STOP,
     DEFAULT_INTERFACE,
     HOST_ID,
     MECHANICAL_POSITION_INDEX,
@@ -49,6 +53,23 @@ def blocked_motor_problem(motor_ids):
     names = ", ".join(f"{motor_id} {BLOCKED_MOTOR_IDS[motor_id]}" for motor_id in found)
     reason = "; ".join(sorted({BLOCKED_MOTOR_MODELS[MOTOR_BY_ID[motor_id].motor_model] for motor_id in found}))
     return f"motor IDs {names} are blocked: {reason}; {BLOCK_NOTE}. Motors will not be enabled."
+
+
+BLOCKED_ALLOWED_FRAMES = (COMM_STOP, COMM_PARAMETER_READ, COMM_DEVICE_ID)
+
+
+class MotorBlockedError(RuntimeError):
+    pass
+
+
+class Motor(SdkMotor):
+    def _send(self, comm_type, data16, data):
+        if self.motor_id in BLOCKED_MOTOR_IDS and comm_type not in BLOCKED_ALLOWED_FRAMES:
+            raise MotorBlockedError(
+                f"motor ID {self.motor_id} {BLOCKED_MOTOR_IDS[self.motor_id]}: frame type {comm_type} refused; "
+                f"{BLOCK_NOTE}"
+            )
+        super()._send(comm_type, data16, data)
 
 
 def refuse_blocked_motors(motor_ids):

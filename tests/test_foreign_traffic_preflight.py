@@ -125,6 +125,7 @@ def run_deploy_to_open(module, monkeypatch, root, sleep, allow=False):
     args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, keyboard=False, duration=1.0, telemetry=None,
                            allow_foreign_readers=allow)
     try:
+        monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", make_contract().robot_model, raising=False)
         module.run_deploy(Path("policy.onnx"), make_contract(), args)
     except Opened:
         return opened, None

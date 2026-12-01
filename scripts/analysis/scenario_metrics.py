@@ -6,17 +6,22 @@ import math
 from pathlib import Path
 
 import numpy as np
+from robonex_sdk_py.robot.joints import ACTUATED_JOINTS
+from robonex_sdk_py.robstride.specs import PEAK_TORQUE as SDK_PEAK_TORQUE
+from robonex_sdk_py.robstride.specs import RATED_TORQUE
 
 JOINTS = (
     "l_hip_yaw", "r_hip_yaw", "l_hip_pitch", "r_hip_pitch", "l_hip_roll", "r_hip_roll",
     "l_knee_pitch", "r_knee_pitch", "l_ankle_upper", "r_ankle_upper", "l_ankle_lower", "r_ankle_lower",
 )
-PEAK_TORQUE = {"hip_yaw": 17.0, "ankle_upper": 17.0, "ankle_lower": 17.0,
-               "hip_pitch": 60.0, "hip_roll": 60.0, "knee_pitch": 60.0}
-STANDSTILL_TORQUE = {"hip_yaw": 6.0, "ankle_upper": 6.0, "ankle_lower": 6.0,
-                     "hip_pitch": 13.0, "hip_roll": 13.0, "knee_pitch": 13.0}
-SPINNING_TORQUE = {"hip_yaw": 6.0, "ankle_upper": 6.0, "ankle_lower": 6.0,
-                   "hip_pitch": 20.0, "hip_roll": 20.0, "knee_pitch": 20.0}
+SPINNING_RATED_TORQUE = {"rs02": 6.0, "rs03": 20.0}
+MOTOR_BY_ROLE = {
+    joint.hardware_name.removeprefix("left_"): joint.motor_model
+    for joint in ACTUATED_JOINTS if joint.hardware_name.startswith("left_")
+}
+PEAK_TORQUE = {role: SDK_PEAK_TORQUE[model] for role, model in MOTOR_BY_ROLE.items()}
+STANDSTILL_TORQUE = {role: RATED_TORQUE[model] for role, model in MOTOR_BY_ROLE.items()}
+SPINNING_TORQUE = {role: SPINNING_RATED_TORQUE[model] for role, model in MOTOR_BY_ROLE.items()}
 
 SIDE_PREFIXES = {"l_": "left_", "r_": "right_"}
 
