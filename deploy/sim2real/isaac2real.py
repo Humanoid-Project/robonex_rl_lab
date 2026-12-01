@@ -1234,8 +1234,8 @@ class FreshFeedback:
                             if msg is None:
                                 break
                             frames += 1
-                            # route() returns the motor even when ingest_feedback() rejected a
-                            # short payload, so the length is checked here.
+                            # robonex_sdk_py 3.3+ route() also rejects short payloads; checked
+                            # here as well before routing.
                             if len(msg.data) < 8:
                                 continue
                             motor = hub.route(msg, time.monotonic())
