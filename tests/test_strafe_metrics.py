@@ -92,7 +92,8 @@ def rollout(module, tmp_path, name, duration=3.6, **overrides):
     policy = deploy / "policies/2026-10-08_W113s43E_v2_2_edu_base_iter999/policy.onnx"
     description = Path(os.environ.get("ROBONEX_DESCRIPTION_ROOT", "/home/polygon/humanoid_project/robonex-description"))
     from mujoco_bridge import description_relative
-    scene = description / description_relative(description, "ver2/mujoco/robot/edu/scene.xml")
+    scene = description / description_relative(
+        description, ("robots/ver2_description/mjcf/scene_edu.xml", "ver2/mujoco/robot/edu/scene.xml"))
     manifest = json.loads(policy.with_name("policy_manifest.json").read_text())
     offsets, scales, clips = action_normalization(0.01, model=manifest["robot_model"])
     manifest["action_offsets"] = [offsets[name] for name in manifest["joint_order"]]

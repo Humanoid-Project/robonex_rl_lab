@@ -157,7 +157,10 @@ def verify_model_limits(model, actuator_ids, motor_ids, variant=None):
 LEG_PROFILE = {identity: robot_model(identity).leg_profile for identity in ROBOT_VARIANTS.values()}
 
 
-FIXED_MODELS = {"ver2": "ver2/mujoco/robot/edu/scene_fixed.xml", "ver3": "ver3/mujoco/robot/full/scene_fixed.xml"}
+FIXED_MODELS = {
+    "ver2": ("robots/ver2_description/mjcf/scene_edu_fixed.xml", "ver2/mujoco/robot/edu/scene_fixed.xml"),
+    "ver3": ("robots/ver3_description/mjcf/scene_full_fixed.xml", "ver3/mujoco/robot/full/scene_fixed.xml"),
+}
 
 
 def fixed_model_path(variant):

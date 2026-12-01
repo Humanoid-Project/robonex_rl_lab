@@ -29,13 +29,18 @@ def legacy_paths(root):
 
 def description_relative(root, relative_path):
     root = Path(root)
-    if (root / relative_path).is_file():
-        return str(relative_path)
-    mapped = legacy_paths(root).get(str(relative_path))
-    if mapped and (root / mapped).is_file():
-        return mapped
+    candidates = [relative_path] if isinstance(relative_path, (str, Path)) else list(relative_path)
+    mapping = legacy_paths(root)
+    for candidate in candidates:
+        if (root / candidate).is_file():
+            return str(candidate)
+        mapped = mapping.get(str(candidate))
+        if mapped and (root / mapped).is_file():
+            return mapped
     raise FileNotFoundError(
-        f"{root / relative_path} not found, and {root / LEGACY_PATHS_FILE} maps no existing file for {relative_path}"
+        f"none of {', '.join(str(c) for c in candidates)} exists under {root}"
+        + (f" (and {LEGACY_PATHS_FILE} maps none of them)" if mapping else f" (no {LEGACY_PATHS_FILE} there)")
+        + "; check out a robonex-description that has this scene, or re-export the policy against it"
     )
 
 

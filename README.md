@@ -57,7 +57,7 @@ robonex-deploy/
 
 ### `isaac_to_mujoco.py`
 
-The scene's actuators may be torque motors or position servos: the PD (robonex-common kp/kd per joint, torque clipped to the actuator's effort) is computed explicitly at every physics step for the 12 policy joints and, on ver3, the 12 held arm/neck joints (an old position-servo scene integrated its damping implicitly, so traces differ slightly, under 1 deg over 60 s). Old scene paths in a manifest are resolved through robonex-description `robots/legacy_paths.yaml`, but the model bundle hash must still match: a policy exported against the old layout is refused on the new one until it is re-exported.
+The scene's actuators may be torque motors or position servos: the PD (robonex-common kp/kd per joint, torque clipped to the actuator's effort) is computed explicitly at every physics step for the 12 policy joints and, on ver3, the 12 held arm/neck joints (an old position-servo scene integrated its damping implicitly, so traces differ slightly, under 1 deg over 60 s). Scene paths are tried as given, then through a local robonex-description `robots/legacy_paths.yaml` if one exists (it is not on GitHub); the model bundle hash must still match, so a policy exported against the old layout is refused on the new one until it is re-exported. The bench fixed scenes are looked up in the new `robots/<v>_description/mjcf/` layout first, then the old one.
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |

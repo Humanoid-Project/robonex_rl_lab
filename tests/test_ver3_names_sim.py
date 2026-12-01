@@ -82,7 +82,8 @@ def _description_root():
 
     root = Path(os.environ.get("ROBONEX_DESCRIPTION_ROOT", ROOT.parent / "robonex-description"))
     try:
-        return root, description_relative(root, "ver3/mujoco/robot/full/scene.xml")
+        return root, description_relative(
+            root, ("robots/ver3_description/mjcf/scene_full.xml", "ver3/mujoco/robot/full/scene.xml"))
     except FileNotFoundError:
         pytest.skip(f"robonex-description ver3 full scene not found under {root}")
 
