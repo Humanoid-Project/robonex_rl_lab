@@ -4,10 +4,7 @@ from pathlib import Path
 
 COMMON_REPO_NAMES = ("robonex-common",)
 DESCRIPTION_REPO_NAMES = ("robonex-description", "robonex_description")
-BALANCING_REPO_NAMES = ("robonex-balancing", "robonex_balancing")
-WALKING_REPO_NAMES = ("robonex-walking", "robonex_walking")
 DEPLOY_REPO_NAMES = ("robonex-deploy",)
-IMU_REPO_NAMES = ("IMU_N100_Test", "imu-n100-test")
 TRAINING_REPO_NAMES = ("robonex_rl_lab",)
 SDK_REPO_NAMES = ("robonex_sdk_python",)
 
