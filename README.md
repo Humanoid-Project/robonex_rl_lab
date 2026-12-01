@@ -14,7 +14,6 @@ Currently supports RoboNex **Ver.2** (12-DoF legs) and **Ver.3** (12-DoF legs, 5
 | Task | Robot | Description |
 | --- | --- | --- |
 | `RoboNex-Ver2-Locomotion-v0` | Ver.2 | Velocity tracking on flat ground |
-| `RoboNex-Ver3-Locomotion-v0` | Ver.3 | Velocity tracking on flat ground; arms and neck held by PD |
 | `RoboNex-Ver3-Locomotion-v1` | Ver.3 | Velocity tracking with a terrain curriculum (rough ground, slopes, steps); the policy also drives the 10 arm joints |
 
 <!--
