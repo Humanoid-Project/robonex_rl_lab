@@ -28,23 +28,62 @@ Currently supports RoboNex **Ver.2** (12-DoF legs) and **Ver.3** (12-DoF legs, 5
 
 <br>
 
-## Setup
-```bash
-# Example
-cd ~/humanoid_project
-git clone https://github.com/Humanoid-Project/robonex-walking.git
-git clone https://github.com/Humanoid-Project/robonex-description.git
-git clone https://github.com/Humanoid-Project/robonex-common.git
-source ./robonex-common/setup/setup_isaacsim.sh
-python -m pip install -e ./robonex-walking/source/robonex_walking
-```
+## Installation
 
-Runs on the `isaacsim` conda env, not a `.venv`. `robonex-common` is pinned by `ROBONEX_COMMON_VERSION` in
-`robot_contract_v2.py` (read by `setup.py`; importing the package fails on another version) — see [`robonex-common/setup/SETUP.md`](https://github.com/Humanoid-Project/robonex-common/blob/main/setup/SETUP.md).
+- Install Isaac Lab by following the [installation guide](https://isaac-sim.github.io/IsaacLab/main/source/setup/installation/index.html)
+  (tested with Isaac Sim 5.1.0, Isaac Lab 2.3.2 on Ubuntu 22.04).
+- Install the RoboNex RL Lab environments.
 
-| Variable | Required | Default | Description |
-| --- | :---: | --- | --- |
-| `ROBONEX_DESCRIPTION_ROOT` | No | Sibling `robonex-description` | Description checkout |
+  - Clone this repository and the robot description side by side, outside the `IsaacLab` directory:
+
+    ```bash
+    git clone https://github.com/Humanoid-Project/robonex_rl_lab.git
+    git clone https://github.com/Humanoid-Project/robonex-description.git
+    ```
+  - Use a python interpreter that has Isaac Lab installed, install the library in editable mode using:
+
+    ```bash
+    conda activate isaacsim
+    python -m pip install -e robonex_rl_lab/source/robonex_walking
+    ```
+
+    `robonex-common` is installed with it at the version pinned by `ROBONEX_COMMON_VERSION` in `robot_contract_v2.py`.
+- Prepare the robot model files
+
+  - The USD files are not in git. Build them from the URDF in `robonex-description` (closed loops are added in a second step):
+
+    ```bash
+    cd robonex-description
+    ~/IsaacLab/isaaclab.sh -p ~/IsaacLab/scripts/tools/convert_urdf.py \
+      $PWD/ver3/isaac/full/closed_loop_mesh/robonex_ver3_full_closed_loop_mesh.urdf \
+      $PWD/ver3/isaac/full/closed_loop_mesh/robonex_ver3_full_closed_loop_mesh.usd \
+      --joint-stiffness 40.0 --joint-damping 2.0 --headless
+    ~/IsaacLab/isaaclab.sh -p ver3/isaac/scripts/apply_physical_loops.py \
+      ver3/isaac/full/closed_loop_mesh/robonex_ver3_full_closed_loop_mesh.usd --headless
+    ```
+  - The description is found as a sibling directory, or set `ROBONEX_DESCRIPTION_ROOT`:
+
+    | Variable | Required | Default | Description |
+    | --- | :---: | --- | --- |
+    | `ROBONEX_DESCRIPTION_ROOT` | No | Sibling `robonex-description` | Description checkout |
+
+- Verify that the environments are correctly installed by:
+
+  - Listing the available tasks:
+
+    ```bash
+    python scripts/list_envs.py
+    ```
+  - Running a task:
+
+    ```bash
+    python scripts/rsl_rl/train.py --headless --task RoboNex-Ver3-Locomotion-v1
+    ```
+  - Inference with a trained agent:
+
+    ```bash
+    python scripts/rsl_rl/play.py --task RoboNex-Ver3-Locomotion-v1
+    ```
 
 <br>
 
