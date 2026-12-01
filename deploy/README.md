@@ -45,7 +45,8 @@ deploy/
 │   ├── tools/
 │   │   └── analysis/
 │   │       ├── scenario_metrics.py
-│   │   │       └── timing_report.py
+│   │       ├── telemetry_rerun.py
+│   │       └── timing_report.py
 │   └── tests/
 ├── etc/
 │   └── mujoco_real_bridge/
@@ -221,6 +222,32 @@ Per-command-segment metrics for hardware telemetry and `isaac2mujoco.py` traces:
 python3 sim2real/tools/analysis/scenario_metrics.py \
   results/isaac2real/<stamp>_live_telemetry.csv \
   --output /tmp/metrics.json
+```
+
+<br>
+
+### `telemetry_rerun.py`
+
+Laptop-only Rerun view of an `isaac2real.py --telemetry` recording: joint position / command / target, tracking error, torque, temperature, velocity, feedback age, IMU, loop timing, phases, stop rows and the `_meta.json` run info, with optional `isaac2mujoco.py --trace` CSVs on `policy_time`. Needs `rerun-sdk` in the laptop venv (not in `requirements.txt`, not on the robot computer); reads the inputs only.
+
+| Command | Option | Default | Description |
+| --- | --- | --- | --- |
+| - | `telemetry` | - | `*_live_telemetry.csv` (optional when `--sim` is given) |
+| - | `--sim` | - | `isaac2mujoco.py --trace` CSV, repeatable |
+| - | `--out` | `<telemetry stem>.rrd`; none with `--spawn` | Output `.rrd`; an existing file is refused |
+| - | `--spawn` | Off | Open the Rerun viewer directly |
+
+```bash
+# Example
+.venv/bin/pip install rerun-sdk
+python3 sim2real/tools/analysis/telemetry_rerun.py \
+  results/isaac2real/<stamp>_live_telemetry.csv
+rerun results/isaac2real/<stamp>_live_telemetry.rrd
+
+python3 sim2real/tools/analysis/telemetry_rerun.py \
+  results/isaac2real/<stamp>_live_telemetry.csv \
+  --sim /tmp/scenario_trace.csv \
+  --spawn
 ```
 
 <br>
