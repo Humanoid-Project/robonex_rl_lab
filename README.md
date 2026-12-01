@@ -57,6 +57,8 @@ robonex-deploy/
 
 ### `isaac_to_mujoco.py`
 
+The scene's actuators may be torque motors or position servos: the PD (robonex-common kp/kd per joint, torque clipped to the actuator's effort) is applied at every physics step for the 12 policy joints and, on ver3, the 12 held arm/neck joints. Old scene paths in a manifest are resolved through robonex-description `robots/legacy_paths.yaml`.
+
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
 | - | `--policy` | `Required` | ONNX policy path |
@@ -69,7 +71,7 @@ robonex-deploy/
 | - | `--slew-limit` | Off | Pass targets through the deploy slew limiter (6 rad/s, 120 rad/s²) |
 | - | `--joint-friction` | Model value | Coulomb friction on the 12 motor joints by model, RS02 then RS03 (N·m) |
 | - | `--match-isaac` | Off | Robot-robot collisions off and passive-joint damping 0, as in the Isaac model |
-| - | `--hip-yaw-kp` | Model value | Hip-yaw position gain override (diagnostic) |
+| - | `--hip-yaw-kp` | robonex-common | Hip-yaw position gain override (diagnostic) |
 | - | `--hip-yaw-backlash` | - | Hip-yaw free play in rad, no torque inside it (diagnostic) |
 
 ```bash
@@ -214,7 +216,7 @@ The variant comes from `~/.config/robonex/robot_model`; CAN channels from `~/.co
 | `21`–`25` | `right_shoulder_pitch`, `right_shoulder_roll`, `right_shoulder_yaw`, `right_elbow`, `right_wrist_yaw` | `right_arm` | rs02, rs10p, rs00, rs00, rs05 | `can3` |
 | `26`–`27` | `neck_yaw`, `neck_pitch` (`28` reserved) | `head` | rs05 | `can4` |
 
-One robot model, `ver2` (all IDs above); an identity file that still says `ver2_edu` is read as `ver2`. Every arm and head limit (`16`–`27`: head pitch ±73°, shoulder pitch ±100°, other arm ±45°, neck yaw ±30°) is a PLACEHOLDER until measured; a tool that enables any of them needs `--allow-placeholder-limits`. PLACEHOLDER gains: head kp 20 / kd 1, arm kp 40 / kd 2, wrist kp 10 / kd 0.5. Motors without a MuJoCo actuator (`16`–`27`) show `not in sim`.
+Robot models `ver2` and `ver3` (same IDs; ver3 uses `left_`/`right_` names and `wrist_roll`); an identity file that still says `ver2_edu` is read as `ver2`. Every arm and head limit (`16`–`27`) is unmeasured in robonex-common (CAD contact edges for 17–19, 22–24, 27; placeholders for the rest); a tool that enables any of them needs `--allow-placeholder-limits`, and RS10P 17 / 22 are refused (stop and parameter-read frames only). PLACEHOLDER gains: head kp 20 / kd 1, arm kp 40 / kd 2, wrist kp 10 / kd 0.5. The bench tools turn torque-motor actuators of the fixed scene into position servos at load (sliders are joint angles) and refuse any other actuator type. Motors without a MuJoCo actuator (ver2 scene: `16`–`27`) show `not in sim`.
 
 ### `mujoco_to_real.py`
 

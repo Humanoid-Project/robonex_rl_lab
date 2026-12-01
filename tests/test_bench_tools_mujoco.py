@@ -322,7 +322,7 @@ def _patched_loader(monkeypatch, motor_id, ctrlrange):
 
     def loader(path, motor_ids, variant="ver2"):
         model_path, model, actuators = original(path, motor_ids, variant)
-        model.actuator_ctrlrange[actuators[motor_id]] = ctrlrange
+        model.jnt_range[model.actuator_trnid[actuators[motor_id], 0]] = ctrlrange
         return model_path, model, actuators
 
     monkeypatch.setattr(mujoco_to_real, "load_fixed_model", loader)

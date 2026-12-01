@@ -180,7 +180,7 @@ def test_ver3_identity_bench_dry_run_on_the_ver3_fixed_scene(tmp_path, monkeypat
     assert mujoco_to_real.main(["--motor-id", "legs", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "Robot       : ver3" in out and "Leg limits  : ver3 profile" in out
-    assert "scene_fixed.xml" in out
+    assert "fixed.xml" in out
     assert "Would enable ID 1–12" in out
 
 
@@ -198,3 +198,21 @@ def test_ver3_fixed_scene_maps_every_motor_to_its_ver3_actuator():
     else:
         with pytest.raises(RuntimeError, match="Use matching source and generated models"):
             safety.verify_model_limits(model, actuators, bench.VARIANT_IDS["ver3"], "ver3")
+
+
+@pytest.mark.parametrize("variant", ["ver2", "ver3"])
+def test_bench_scene_sliders_are_joint_angles_even_on_a_torque_motor_scene(variant):
+    import mujoco
+    import mujoco_bridge
+
+    path = safety.fixed_model_path(variant)
+    raw = mujoco.MjModel.from_xml_path(str(path))
+    kinds = {mujoco_bridge.actuator_kind(raw, aid) for aid in range(raw.nu)}
+    assert kinds <= {mujoco_bridge.MOTOR, mujoco_bridge.POSITION}
+    _, model, actuators = safety.load_fixed_model(path, bench.VARIANT_IDS[variant], variant)
+    for aid in range(model.nu):
+        assert mujoco_bridge.actuator_kind(model, aid) == mujoco_bridge.POSITION
+        assert tuple(model.actuator_ctrlrange[aid]) == pytest.approx(mujoco_bridge.joint_range(model, aid))
+        assert np.max(np.abs(model.actuator_ctrlrange[aid])) <= np.pi
+    kp, kd = mujoco_bridge.servo_gains(model, actuators[4])
+    assert (kp, kd) == (150.0, 4.0)

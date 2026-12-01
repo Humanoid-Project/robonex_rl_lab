@@ -41,6 +41,7 @@ from robonex_common.paths import DESCRIPTION_REPO_NAMES, description_model, git_
 from sim_to_real.safety import AxisLimiter
 from robonex_common.joints import MOTOR_BY_ID
 from robonex_can import motor_ids_by_name
+from mujoco_bridge import PDBridge, description_relative, require_kind, servo_gains
 
 SLEW_MAX_SPEED = 6.0
 SLEW_MAX_ACCEL = 120.0
@@ -126,13 +127,7 @@ class PolicyAdapter:
             matches = np.flatnonzero(model.actuator_trnid[:, 0] == joint_id)
             if matches.size != 1:
                 raise RuntimeError(f"Expected one actuator for the held joint {name}: {matches.tolist()}")
-            actuator_id = int(matches[0])
-            kp, kd = gains[name]
-            got = (float(model.actuator_gainprm[actuator_id, 0]), float(model.actuator_biasprm[actuator_id, 1]),
-                   float(model.actuator_biasprm[actuator_id, 2]))
-            if not np.allclose(got, (kp, -kp, -kd), rtol=0.0, atol=1.0e-9):
-                raise RuntimeError(f"Held joint {name}: MuJoCo PD {got} differs from robonex-common kp {kp} kd {kd}")
-            hold_actuator_ids.append(actuator_id)
+            hold_actuator_ids.append(int(matches[0]))
         self.hold_names = tuple(hold_names)
         self.hold_actuator_ids = np.array(hold_actuator_ids, dtype=np.int32)
         self.hold_targets = np.array([self.profile.hold_joint_pos[name] for name in hold_names], dtype=np.float64)
@@ -143,6 +138,18 @@ class PolicyAdapter:
                 f"The motor actuators do not match {len(self.joint_names)} policy joints and {len(hold_names)} "
                 f"held joints of {self.profile.name}: nu={model.nu}"
             )
+        driven_names = list(self.joint_names) + list(hold_names)
+        driven_ids = [int(a) for a in self.actuator_ids] + hold_actuator_ids
+        for name, actuator_id in zip(driven_names, driven_ids):
+            require_kind(model, actuator_id)
+            servo = servo_gains(model, actuator_id)
+            if servo is not None and not np.allclose(servo, gains[name], rtol=0.0, atol=1.0e-9):
+                raise RuntimeError(f"{name}: MuJoCo position servo kp/kd {servo} differ from robonex-common {gains[name]}")
+        self.bridge = PDBridge(model, driven_ids, [gains[n][0] for n in driven_names],
+                               [gains[n][1] for n in driven_names])
+        self.policy_slice = slice(0, len(self.joint_names))
+        self.bridge.targets[self.policy_slice] = self.default_positions
+        self.bridge.targets[len(self.joint_names):] = self.hold_targets
         passive_actuators = []
         for name in self.profile.passive_joints:
             joint_id = required_id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
@@ -186,6 +193,8 @@ class PolicyAdapter:
         self.last_action.fill(0.0)
         self.history.reset()
         self.gait_step = 0
+        self.bridge.targets[self.policy_slice] = self.default_positions
+        self.bridge.targets[len(self.joint_names):] = self.hold_targets
 
     def gait_phase_observation(self):
         """The clock the policy sees, zeroed on a standing command.
@@ -232,8 +241,7 @@ class PolicyAdapter:
             clipped, targets = self.pipeline.apply(output, max_raw_action=max_raw_action)
         except ValueError as error:
             raise RuntimeError(str(error)) from error
-        data.ctrl[self.actuator_ids] = targets
-        data.ctrl[self.hold_actuator_ids] = self.hold_targets
+        self.bridge.targets[self.policy_slice] = targets
         self.last_action[:] = clipped
         self.gait_step += 1
         return observation, clipped.copy(), targets.copy()
@@ -361,10 +369,10 @@ class Diagnostics:
         actuator_force = np.abs(np.asarray(data.actuator_force))
         if actuator_force.size:
             self.actuator_force_abs_max = max(self.actuator_force_abs_max, float(np.max(actuator_force)))
-            force_limits = np.max(np.abs(self.model.actuator_forcerange), axis=1)
-            limited = np.asarray(self.model.actuator_forcelimited, dtype=bool)
-            valid = limited & (force_limits > 0.0)
-            self.force_saturation_count += int(np.count_nonzero(actuator_force[valid] >= 0.99 * force_limits[valid]))
+            bridge = self.adapter.bridge
+            driven = actuator_force[bridge.actuator_ids]
+            valid = np.isfinite(bridge.limits) & (bridge.limits > 0.0)
+            self.force_saturation_count += int(np.count_nonzero(driven[valid] >= 0.99 * bridge.limits[valid]))
             self.force_sample_count += int(np.count_nonzero(valid))
         constraint_error = self.equality_error(data)
         self.constraint_error_max = max(self.constraint_error_max, constraint_error)
@@ -666,12 +674,9 @@ def simulate(model, data, adapter, args, viewer_handle, command_lock=None):
     trace = [] if getattr(args, "trace", None) else None
     hip_yaw_kp = getattr(args, "hip_yaw_kp", None)
     if hip_yaw_kp is not None:
-        for name, actuator_id in zip(adapter.joint_names, adapter.actuator_ids):
+        for index, name in enumerate(adapter.joint_names):
             if "hip_yaw" in name:
-                if not np.isclose(model.actuator_biasprm[actuator_id, 1], -model.actuator_gainprm[actuator_id, 0]):
-                    raise RuntimeError(f"{name} is not a position actuator; cannot set kp")
-                model.actuator_gainprm[actuator_id, 0] = hip_yaw_kp
-                model.actuator_biasprm[actuator_id, 1] = -hip_yaw_kp
+                adapter.bridge.kp[index] = hip_yaw_kp
     if getattr(args, "match_isaac", False):
         for geom_id in range(model.ngeom):
             if geom_id == adapter.floor_geom_id:
@@ -688,14 +693,10 @@ def simulate(model, data, adapter, args, viewer_handle, command_lock=None):
     backlash = getattr(args, "hip_yaw_backlash", None)
     backlash_joints = []
     if backlash is not None:
-        for index, (name, actuator_id) in enumerate(zip(adapter.joint_names, adapter.actuator_ids)):
+        for index, name in enumerate(adapter.joint_names):
             if "hip_yaw" in name:
-                kp = float(model.actuator_gainprm[actuator_id, 0])
-                kd = float(-model.actuator_biasprm[actuator_id, 2])
-                model.actuator_gainprm[actuator_id, 0] = 1.0
-                model.actuator_biasprm[actuator_id, :3] = 0.0
-                model.actuator_ctrllimited[actuator_id] = 0
-                backlash_joints.append((index, actuator_id, kp, kd))
+                backlash_joints.append((index, int(adapter.actuator_ids[index]), float(adapter.bridge.kp[index]),
+                                        float(adapter.bridge.kd[index])))
     backlash_targets = {}
     commanded = np.array(adapter.default_positions, dtype=np.float64)
     limiters = None
@@ -731,7 +732,7 @@ def simulate(model, data, adapter, args, viewer_handle, command_lock=None):
                 if limiters is not None:
                     diagnostics.roll_reprojected_steps += int(
                         slew_targets(limiters, targets, adapter.pipeline, policy_period))
-                    data.ctrl[adapter.actuator_ids] = targets
+                    adapter.bridge.targets[adapter.policy_slice] = targets
                 commanded[:] = targets
                 for index, _, _, _ in backlash_joints:
                     backlash_targets[index] = float(targets[index])
@@ -742,6 +743,7 @@ def simulate(model, data, adapter, args, viewer_handle, command_lock=None):
             strafe.command(requested, float(data.time))
             diagnostics.record_policy(action, targets)
             next_policy_time += policy_period
+        override = {}
         for index, actuator_id, kp, kd in backlash_joints:
             target = backlash_targets.get(index, float(adapter.default_positions[index]))
             error = target - float(data.qpos[adapter.qpos_addresses[index]])
@@ -750,7 +752,8 @@ def simulate(model, data, adapter, args, viewer_handle, command_lock=None):
                 torque = kp * (error - math.copysign(free, error)) - kd * float(data.qvel[adapter.dof_addresses[index]])
             else:
                 torque = 0.0
-            data.ctrl[actuator_id] = torque
+            override[index] = torque
+        adapter.bridge.apply(data, override)
         mujoco.mj_step(model, data)
         if not state_is_finite(data):
             status = "nonfinite"
@@ -863,9 +866,8 @@ def parse_args():
             None,
         )
         actual_description_commit = git_commit(description_root)
-        actual_description_sha256 = mujoco_bundle_sha256(
-            description_root, args.contract.description_model
-        )
+        description_path = description_relative(description_root, args.contract.description_model)
+        actual_description_sha256 = mujoco_bundle_sha256(description_root, description_path)
         if actual_description_sha256 != args.contract.description_sha256:
             parser.error(
                 f"robonex-description model bundle mismatch: manifest={args.contract.description_sha256}, "
@@ -895,7 +897,7 @@ def parse_args():
                 f"Note: robonex-common commit {actual_common_commit[:7]} differs from the manifest's "
                 f"{args.contract.common_commit[:7]}, but the imported source is identical"
             )
-        args.model = description_model(args.contract.description_model, description_root)
+        args.model = description_root / description_path
     except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     args.policy_hz = args.contract.policy_hz

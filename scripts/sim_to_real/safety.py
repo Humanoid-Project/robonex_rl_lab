@@ -19,7 +19,8 @@ from robonex_common.can import drain
 from robonex_common.foot_roll import clip_foot_roll, foot_roll
 from robonex_common.joints import canonical_variant
 from robonex_common.models import ROBOT_MODELS, VER3_MODELS, robot_model
-from robonex_common.paths import description_model
+from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
+from robonex_common.joints import MOTOR_BY_ID
 from robonex_common.protocol import (
     COMM_ENABLE,
     COMM_OPERATION,
@@ -36,6 +37,7 @@ try:
     from bench import LEG_MOTOR_IDS, RETIRED_NOTE, RETIRED_ROBOT_MODELS, ROBOT_VARIANTS, attached_robot_model, identity_path
 except ModuleNotFoundError:
     from .bench import LEG_MOTOR_IDS, RETIRED_NOTE, RETIRED_ROBOT_MODELS, ROBOT_VARIANTS, attached_robot_model, identity_path
+from mujoco_bridge import as_position_servos, description_file, joint_range
 from robonex_can import (
     FeedbackHub,
     JOINT_LIMITS_RAD,
@@ -117,9 +119,9 @@ def safe_limits(motor_ids, margin_rad, limits):
 def verify_model_limits(model, actuator_ids, motor_ids, variant=None):
     candidates = VER3_MODELS if variant in VER3_MODELS else ROBOT_MODELS
     simulated = [mid for mid in motor_ids if mid in actuator_ids]
-    got = {mid: tuple(float(v) for v in model.actuator_ctrlrange[actuator_ids[mid]]) for mid in simulated}
+    got = {mid: joint_range(model, actuator_ids[mid]) for mid in simulated}
     mismatched = [
-        f"ID {mid} {JOINT_MAP[mid]} (actuator {MOTOR_ACTUATORS[mid]}): MuJoCo ctrlrange {got[mid]} "
+        f"ID {mid} {JOINT_MAP[mid]} (actuator {MOTOR_ACTUATORS[mid]}): MuJoCo joint range {got[mid]} "
         f"!= robonex-common {JOINT_LIMITS_RAD[mid]}"
         for mid in simulated
         if mid not in LEG_MOTOR_IDS and not np.allclose(got[mid], JOINT_LIMITS_RAD[mid], atol=5e-6, rtol=0.0)
@@ -166,7 +168,7 @@ def fixed_model_path(variant):
         raise ValueError(
             f"{variant} has no MuJoCo model: robonex-description keeps only {', '.join(FIXED_MODELS)}"
         )
-    return description_model(FIXED_MODELS[variant], anchors=(__file__,))
+    return description_file(FIXED_MODELS[variant], anchors=(__file__,))
 
 
 
@@ -301,6 +303,13 @@ def load_fixed_model(path, motor_ids, variant="ver2"):
         if jid < 0 or int(model.actuator_trnid[aid, 0]) != jid:
             raise RuntimeError(f"MuJoCo actuator-joint mismatch: {actuator_name} -> {joint_name}")
         actuator_ids[mid] = aid
+    motor_by_name = {name: mid for mid, name in names.items()}
+    gains = {}
+    for aid in range(model.nu):
+        mid = motor_by_name.get(mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, aid))
+        if mid is not None and MOTOR_BY_ID[mid].model_name in CONTROL_GAINS_BY_JOINT:
+            gains[aid] = CONTROL_GAINS_BY_JOINT[MOTOR_BY_ID[mid].model_name]
+    as_position_servos(model, gains)
     return path, model, actuator_ids
 
 def open_hardware(motor_ids, interface, host_id):

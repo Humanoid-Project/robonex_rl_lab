@@ -38,6 +38,7 @@ from bench import (
     selection_help,
     sim_state,
 )
+from mujoco_bridge import joint_range
 from safety import fixed_model_path, load_fixed_model, open_hardware
 
 
@@ -162,7 +163,7 @@ def collect_initial_positions(motors, groups, executor, timeout, read_timeout):
 
 def model_limits_rad(model, actuator_ids):
     return {
-        motor_id: tuple(float(v) for v in model.actuator_ctrlrange[actuator_id])
+        motor_id: joint_range(model, actuator_id)
         for motor_id, actuator_id in actuator_ids.items()
     }
 

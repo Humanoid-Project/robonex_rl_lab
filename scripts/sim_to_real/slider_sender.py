@@ -13,9 +13,9 @@ THIS_FILE = Path(__file__).resolve()
 sys.path.insert(0, str(THIS_FILE.parents[1]))
 sys.path.insert(0, str(THIS_FILE.parent))
 
-from bench import ROBOT_VARIANTS, deg_text, print_table
+from bench import ROBOT_VARIANTS, VARIANT_IDS, deg_text, print_table
 from robonex_common.joints import canonical_variant
-from safety import fixed_model_path
+from safety import fixed_model_path, load_fixed_model
 from slider_link import PORT, TargetSender, viewer_loop
 
 STATUS_STALE = 1.0
@@ -57,8 +57,7 @@ def print_robot_status(status, age):
 
 def main(argv=None):
     args = parse_args(argv)
-    model_path = fixed_model_path(args.variant)
-    model = mujoco.MjModel.from_xml_path(str(model_path))
+    model_path, model, _ = load_fixed_model(fixed_model_path(args.variant), VARIANT_IDS[args.variant], args.variant)
     data = mujoco.MjData(model)
     data.ctrl[:] = 0.0
     mujoco.mj_forward(model, data)

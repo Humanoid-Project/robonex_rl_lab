@@ -78,44 +78,72 @@ def _load_sim():
 
 
 def _description_root():
+    from mujoco_bridge import description_relative
+
     root = Path(os.environ.get("ROBONEX_DESCRIPTION_ROOT", ROOT.parent / "robonex-description"))
-    if not (root / "ver3/mujoco/robot/full/scene.xml").is_file():
+    try:
+        return root, description_relative(root, "ver3/mujoco/robot/full/scene.xml")
+    except FileNotFoundError:
         pytest.skip(f"robonex-description ver3 full scene not found under {root}")
-    return root
 
 
 def test_ver3_full_scene_adapter_drives_12_and_holds_12_at_zero():
     import mujoco
 
     contract = ver3_contract()
-    root = _description_root()
+    root, scene = _description_root()
     sim = _load_sim()
-    model = mujoco.MjModel.from_xml_path(str(root / contract.description_model))
+    model = mujoco.MjModel.from_xml_path(str(root / scene))
     adapter = sim.PolicyAdapter(model, VER3_POLICY / "policy.onnx", contract)
     assert model.nu == 24
     assert len(adapter.actuator_ids) == 12 and len(adapter.hold_actuator_ids) == 12
     assert set(adapter.actuator_ids.tolist()) | set(adapter.hold_actuator_ids.tolist()) == set(range(24))
     assert np.all(adapter.hold_targets == 0.0)
     assert "neck_pitch_joint" in adapter.hold_names and "left_elbow_joint" in adapter.hold_names
+    assert np.all(model.actuator_gainprm[:, 0] == 1.0) and not np.any(model.actuator_biasprm[:, :3])
     data = mujoco.MjData(model)
     mujoco.mj_resetDataKeyframe(model, data, adapter.home_keyframe_id)
-    data.ctrl[adapter.hold_actuator_ids] = 0.5
+    elbow = adapter.hold_names.index("left_elbow_joint") + 12
+    data.qpos[adapter.bridge.qpos_addresses[elbow]] = 0.1
     adapter.apply(data, contract.runner_action_clip)
-    assert np.all(data.ctrl[adapter.hold_actuator_ids] == 0.0)
+    assert np.all(adapter.bridge.targets[12:] == 0.0)
+    torque = adapter.bridge.apply(data)
+    assert torque[elbow] == pytest.approx(-40.0 * 0.1) and data.ctrl[adapter.bridge.actuator_ids[elbow]] == torque[elbow]
     applied = sim.apply_joint_friction(model, adapter, {"rs02": 0.14, "rs03": 0.47})
     assert applied["left_hip_yaw_joint"] == 0.14 and applied["left_knee_pitch_joint"] == 0.47
 
 
-def test_ver3_adapter_refuses_held_gains_that_differ_from_common():
+def test_ver3_adapter_refuses_servo_gains_that_differ_from_common():
+    import mujoco
+    from mujoco_bridge import as_position_servos
+
+    contract = ver3_contract()
+    root, scene = _description_root()
+    sim = _load_sim()
+    model = mujoco.MjModel.from_xml_path(str(root / scene))
+    elbow = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, "left_elbow")
+    from robonex_common.actuators import control_gains
+
+    gains = control_gains("ver3")
+    as_position_servos(model, {
+        aid: gains[mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, aid) + "_joint"] for aid in range(model.nu)
+    })
+    model.actuator_gainprm[elbow, 0] = 80.0
+    model.actuator_biasprm[elbow, 1] = -80.0
+    with pytest.raises(RuntimeError, match="left_elbow_joint"):
+        sim.PolicyAdapter(model, VER3_POLICY / "policy.onnx", contract)
+
+
+def test_ver3_adapter_refuses_an_unknown_actuator_type():
     import mujoco
 
     contract = ver3_contract()
-    root = _description_root()
+    root, scene = _description_root()
     sim = _load_sim()
-    model = mujoco.MjModel.from_xml_path(str(root / contract.description_model))
+    model = mujoco.MjModel.from_xml_path(str(root / scene))
     elbow = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, "left_elbow")
-    model.actuator_gainprm[elbow, 0] = 80.0
-    with pytest.raises(RuntimeError, match="left_elbow_joint"):
+    model.actuator_dyntype[elbow] = mujoco.mjtDyn.mjDYN_INTEGRATOR
+    with pytest.raises(RuntimeError, match="neither a torque motor nor a position servo"):
         sim.PolicyAdapter(model, VER3_POLICY / "policy.onnx", contract)
 
 
