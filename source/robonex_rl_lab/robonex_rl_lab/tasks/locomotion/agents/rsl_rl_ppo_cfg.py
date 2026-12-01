@@ -14,7 +14,7 @@ from isaaclab_rl.rsl_rl import (
     RslRlPpoAlgorithmCfg,
     RslRlSymmetryCfg,
 )
-from robonex_common.limits import RUNNER_ACTION_CLIP
+from robonex_rl_lab.assets.robots.robonex import RUNNER_ACTION_CLIP
 from robonex_rl_lab.algorithms import SmoothPPO
 
 from ..mdp import symmetry

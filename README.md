@@ -47,7 +47,7 @@ Currently supports RoboNex **Ver.2** (12-DoF legs) and **Ver.3** (12-DoF legs, 5
     python -m pip install -e robonex_rl_lab/source/robonex_rl_lab
     ```
 
-    `robonex-common` is installed with it at the version pinned by `ROBONEX_COMMON_VERSION` in `robot_contract_v2.py`.
+    `robonex-sdk-python` is installed with it at the version pinned by `ROBONEX_SDK_VERSION` in `assets/robots/robonex.py`.
 - Prepare the robot model files
 
   - The USD files are not in git. Build them from the URDF in `robonex-description` (closed loops are added in a second step):

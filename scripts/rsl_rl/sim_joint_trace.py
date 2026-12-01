@@ -271,7 +271,7 @@ def main():
     # Mirrors of the reward-side quantities that world-frame columns cannot reconstruct.
     # feet_stance_width_l2 reads the foot separation in the BASE frame; a yawing robot makes
     # the world-frame separation a different number entirely.
-    from robonex_common.runtime import GAIT_PERIOD_S
+    from robonex_rl_lab.policy.runtime import GAIT_PERIOD_S
     sole = torch.as_tensor(unwrapped.cfg.foot_sole_corners, dtype=torch.float32, device=unwrapped.device)
     # _clip, _scale and _offset may or may not carry a leading env dimension depending on
     # how the term was configured; reduce each to this one env's per-joint row.

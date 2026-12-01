@@ -122,7 +122,9 @@ def _friction_by_joint(term, levels, actuated):
 
 
 def pin_joint_friction(env_cfg, levels, func):
-    from robonex_common.joints import ACTUATED_JOINTS
+    from robonex_rl_lab.assets.robots.robonex import named_joints
+
+    ACTUATED_JOINTS = named_joints("ver2_edu")
 
     term = getattr(env_cfg.events, "randomize_joint_friction", None)
     if term is None:

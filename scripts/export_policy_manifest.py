@@ -4,20 +4,39 @@ import os
 import sys
 from pathlib import Path
 
-from robonex_common.joints import DEFAULT_JOINT_POS, POLICY_JOINT_ORDER, VER3_POLICY_JOINT_ORDER
-from robonex_common.limits import RUNNER_ACTION_CLIP, action_normalization
-from robonex_common.models import VER3_MODELS, robot_model
-from robonex_common.runtime import (
-    ACTION_SIZE,
-    OBSERVATION_FRAME_SIZE,
-    OBSERVATION_TERM_SIZES,
+
+def _robonex_rl_lab_package():
+    if "robonex_rl_lab" not in sys.modules:
+        import types
+
+        package = types.ModuleType("robonex_rl_lab")
+        package.__path__ = [str(Path(__file__).resolve().parents[1] / "source/robonex_rl_lab/robonex_rl_lab")]
+        sys.modules["robonex_rl_lab"] = package
+
+
+_robonex_rl_lab_package()
+
+from robonex_rl_lab.assets.robots.paths import COMMON_REPO_NAMES, DESCRIPTION_REPO_NAMES, git_commit, resolve_repo
+from robonex_rl_lab.assets.robots.robonex import (
+    ACTION_POSES,
+    ROBOT_MODELS,
+    RUNNER_ACTION_CLIP,
+    VER3_MODELS,
+    action_normalization,
+    robot_model,
 )
-from robonex_common.paths import COMMON_REPO_NAMES, DESCRIPTION_REPO_NAMES, git_commit, resolve_repo
-from robonex_common.policy import (
+from robonex_rl_lab.assets.robots.ver2 import DEFAULT_JOINT_POS, POLICY_JOINT_ORDER
+from robonex_rl_lab.assets.robots.ver3 import POLICY_JOINT_ORDER as VER3_POLICY_JOINT_ORDER
+from robonex_rl_lab.policy.contract import (
     PolicyContract,
     mujoco_bundle_sha256,
     python_source_sha256,
     sha256_file,
+)
+from robonex_rl_lab.policy.runtime import (
+    ACTION_SIZE,
+    OBSERVATION_FRAME_SIZE,
+    OBSERVATION_TERM_SIZES,
 )
 
 TASKS = {"ver2_edu": "RoboNex-Ver2-Locomotion-v0"}
@@ -161,7 +180,7 @@ def write_receipt(manifest_path, policy, checkpoint, training_root, contract):
         receipt["training_action_stage"] = saved_slew(saved_env) if saved_env.is_file() else None
         receipt["provenance"] = (
             "checkpoint recorded; the manifest's action normalisation and foot-roll clip were read "
-            "from its saved params/env.yaml and matched to exactly one robonex-common robot model"
+            "from its saved params/env.yaml and matched to exactly one robonex_rl_lab robot model"
             if saved_env.is_file()
             else "checkpoint recorded, but the run saved no params/env.yaml to compare against"
         )
@@ -198,7 +217,7 @@ def check_ver3_joint_order(saved_env, variant, description_root):
         record = json.loads(record_path.read_text(encoding="utf-8"))
         if tuple(record["action_joint_names"]) != VER3_POLICY_JOINT_ORDER:
             raise SystemExit(f"{record_path}: action joint order {record['action_joint_names']} differs from "
-                             f"robonex-common VER3_POLICY_JOINT_ORDER {list(VER3_POLICY_JOINT_ORDER)}")
+                             f"robonex_rl_lab VER3_POLICY_JOINT_ORDER {list(VER3_POLICY_JOINT_ORDER)}")
         if record.get("task") not in (None, VER3_TASKS[variant]):
             raise SystemExit(f"{record_path}: task {record['task']}, but the run's robot is ver3/{variant} "
                              f"({VER3_TASKS[variant]})")
@@ -208,7 +227,7 @@ def check_ver3_joint_order(saved_env, variant, description_root):
     constants = Path(description_root) / "ver3" / "ver3_constants.json"
     order = tuple(json.loads(constants.read_text(encoding="utf-8"))["policy_joint_order"])
     if order != VER3_POLICY_JOINT_ORDER:
-        raise SystemExit(f"{constants}: policy_joint_order {list(order)} differs from robonex-common "
+        raise SystemExit(f"{constants}: policy_joint_order {list(order)} differs from robonex_rl_lab "
                          f"VER3_POLICY_JOINT_ORDER {list(VER3_POLICY_JOINT_ORDER)}")
     return f"{constants} policy_joint_order (the run saved no params/joint_order.json)"
 
@@ -260,10 +279,10 @@ def extra_action_refusal(saved_env, extra):
     legs = len(saved_action_block(saved_env).get("joint_names") or ())
     total = legs + sum(len(joints) for joints in extra.values())
     terms = ", ".join(f"{name} ({len(joints)} joints)" for name, joints in extra.items())
-    return (f"{saved_env}: this policy drives {total} actions ({legs} legs + {terms}); robonex-common has no "
+    return (f"{saved_env}: this policy drives {total} actions ({legs} legs + {terms}); robonex_rl_lab has no "
             f"{total}-action robot profile and robonex-deploy cannot run it yet, so no deploy manifest is written. "
             f"Arms runs (RoboNex-Ver3-Locomotion-v1) need the arm-action "
-            f"contract in robonex-common and robonex-deploy first")
+            f"contract in robonex_rl_lab and robonex-deploy first")
 
 
 def saved_roll(action):
@@ -305,7 +324,7 @@ def saved_policy_history(saved_env):
     names = tuple(SAVED_POLICY_TERM_NAMES.get(name, name) for name, _ in terms)
     wanted = tuple(name for name, _ in OBSERVATION_TERM_SIZES)
     if names != wanted:
-        raise SystemExit(f"{saved_env}: policy observation terms {list(names)}, but robonex-common assembles {list(wanted)}")
+        raise SystemExit(f"{saved_env}: policy observation terms {list(names)}, but robonex_rl_lab assembles {list(wanted)}")
     group = policy.get("history_length")
     histories = set()
     for name, term in terms:
@@ -356,8 +375,6 @@ def check_onnx_width(policy, observation_size):
 
 
 def infer_robot_model(saved_env, offsets, scales, clips, tolerance=1.0e-9, models=None):
-    from robonex_common.models import ACTION_POSES, ROBOT_MODELS
-
     models = ROBOT_MODELS if models is None else models
     roll = saved_roll(saved_action_block(saved_env))
     matches = []
@@ -376,11 +393,19 @@ def infer_robot_model(saved_env, offsets, scales, clips, tolerance=1.0e-9, model
             matches.append((name, pose))
     if len(matches) != 1:
         raise SystemExit(
-            f"{saved_env}: the saved action normalisation and foot-roll clip match {len(matches)} robonex-common robot "
+            f"{saved_env}: the saved action normalisation and foot-roll clip match {len(matches)} robonex_rl_lab robot "
             f"models ({', '.join(sorted(models))}); exactly one must match. This checkpoint cannot be deployed "
             "under the current contract."
         )
     return matches[0]
+
+
+def common_source_roots(common_root):
+    packages = sorted(path.parent.relative_to(common_root).as_posix()
+                      for path in (Path(common_root) / "src").glob("*/__init__.py"))
+    if len(packages) != 1:
+        raise SystemExit(f"{common_root}/src: expected exactly one Python package for common_sha256, found {packages}")
+    return tuple(packages)
 
 
 def saved_slew(saved_env):
@@ -412,11 +437,11 @@ def main():
         "--actions-from-checkpoint",
         action="store_true",
         help="Take action offsets/scales/clips and the task id from the checkpoint's params/env.yaml "
-             "instead of robonex-common (needed for the Ver.2 tasks, whose limits and default pose differ)",
+             "instead of the robonex_rl_lab robot definition (needed for the Ver.2 tasks, whose limits and default pose differ)",
     )
     parser.add_argument("--task", default=None, help="Default: the robot model's training task")
     parser.add_argument("--robot-model", default=None, choices=ROBOT_MODEL_CHOICES,
-                        help="Robot profile in robonex-common. It is inferred from the checkpoint's saved "
+                        help="Robot profile in the robonex_rl_lab robot definition. It is inferred from the checkpoint's saved "
                              "params/env.yaml and this must agree")
     args = parser.parse_args()
 
@@ -520,7 +545,7 @@ def main():
         policy_file=os.path.relpath(policy, output.parent),
         policy_sha256=sha256_file(policy),
         description_sha256=description_sha256,
-        common_sha256=python_source_sha256(common_root, ("src/robonex_common",)),
+        common_sha256=python_source_sha256(common_root, common_source_roots(common_root)),
         training_sha256=python_source_sha256(training_root, ("source", "scripts")),
         description_model=args.description_model,
         joint_order=joint_order,

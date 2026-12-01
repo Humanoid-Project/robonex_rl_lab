@@ -21,8 +21,8 @@ from isaaclab.sensors import ContactSensorCfg, ImuCfg
 from isaaclab.utils import configclass
 from isaaclab.utils.noise import GaussianNoiseCfg, NoiseModelWithAdditiveBiasCfg
 
-from robonex_common.runtime import OBSERVATION_HISTORY_LENGTH
-from robonex_common.runtime import GAIT_PERIOD_S as COMMON_GAIT_PERIOD_S
+from robonex_rl_lab.policy.runtime import OBSERVATION_HISTORY_LENGTH
+from robonex_rl_lab.policy.runtime import GAIT_PERIOD_S as COMMON_GAIT_PERIOD_S
 
 from ... import mdp
 from ...robot_contract_v2 import (
@@ -59,7 +59,7 @@ TARGET_RATE_Z = 0.2
 TARGET_SPEED_Y = 0.2
 STEP_AIR_TIME = 0.35
 CONTACT_FORCE_SCALE = 1.0e6
-# Single source of truth with the deploy path: robonex_common.runtime.gait_phase_at defaults
+# Single source of truth with the deploy path: robonex_rl_lab.policy.runtime.gait_phase_at defaults
 # to this same constant, and a divergence between the two would change the clock the robot
 # runs without changing any tensor shape, so nothing downstream could catch it.
 GAIT_PERIOD_S = COMMON_GAIT_PERIOD_S

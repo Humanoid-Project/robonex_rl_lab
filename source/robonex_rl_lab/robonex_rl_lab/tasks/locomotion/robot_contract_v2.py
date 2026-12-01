@@ -2,22 +2,15 @@ import json
 import math
 from pathlib import Path
 
-import robonex_common
+from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, repo_file
+from robonex_rl_lab.assets.robots.robonex import ACTION_REACH_SIGMA, DEFAULT_ACTION_MARGIN_RAD, MAX_ACTION_SCALE_RAD
+from robonex_rl_lab.assets.robots.robonex import RATED_TORQUE, RUNNER_ACTION_CLIP
+from robonex_rl_lab.assets.robots.robonex import VER2_ACTUATOR_PARAMETERS as ACTUATOR_PARAMETERS
+from robonex_rl_lab.assets.robots.robonex import action_normalization as common_action_normalization
+from robonex_rl_lab.assets.robots.robonex import action_pose as common_action_pose
+from robonex_rl_lab.assets.robots.robonex import named_joints
 
-ROBONEX_COMMON_VERSION = "2.8.0"
-if robonex_common.__version__ != ROBONEX_COMMON_VERSION:
-    raise ImportError(
-        f"robonex_rl_lab is pinned to robonex-common {ROBONEX_COMMON_VERSION}, "
-        f"but {robonex_common.__version__} is installed ({robonex_common.__file__})"
-    )
-
-from robonex_common.actuators import ACTUATOR_PARAMETERS
-from robonex_common.joints import ACTUATED_JOINTS
-from robonex_common.limits import DEFAULT_ACTION_MARGIN_RAD, RUNNER_ACTION_CLIP, MAX_ACTION_SCALE_RAD, ACTION_REACH_SIGMA
-from robonex_common.limits import action_normalization as common_action_normalization
-from robonex_common.models import action_pose as common_action_pose
-from robonex_common.motors import RATED_TORQUE
-from robonex_common.paths import DESCRIPTION_REPO_NAMES, repo_file
+ACTUATED_JOINTS = named_joints("ver2_edu")
 
 VARIANTS = ("edu",)
 MODEL_VERSION = {"edu": "ver2"}
@@ -108,7 +101,7 @@ for _name in LEG_JOINTS:
             or abs(ACTION_SCALES[_name] - _COMMON_SCALES[_name]) > 1e-9
             or max(abs(a - b) for a, b in zip(ACTION_CLIPS[_name], _COMMON_CLIPS[_name])) > 1e-9):
         raise RuntimeError(
-            f"{_name}: the description constants ({CONSTANTS_PATH}) and the installed robonex-common disagree on the "
+            f"{_name}: the description constants ({CONSTANTS_PATH}) and the rl_lab robot definition disagree on the "
             f"action contract (offset/scale/clip {ACTION_OFFSETS[_name]}, {ACTION_SCALES[_name]}, {ACTION_CLIPS[_name]} "
             f"vs {_COMMON_OFFSETS[_name]}, {_COMMON_SCALES[_name]}, {tuple(_COMMON_CLIPS[_name])})")
 
@@ -123,7 +116,7 @@ def pose_contract(pose, variant="edu"):
     actuated = common_action_pose("ver2_edu", pose)
     for name in LEG_JOINTS:
         if abs(actuated[name] - data["default_actuated_pos"][name]) > 1e-12:
-            raise ValueError(f"{path.name} {pose}: {name} differs from robonex-common")
+            raise ValueError(f"{path.name} {pose}: {name} differs from the rl_lab robot definition")
         lower, upper = ACTION_CLIPS[name]
         if not lower <= actuated[name] <= upper:
             raise ValueError(f"{pose}: {name} default is outside its target clip")

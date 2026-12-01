@@ -2,10 +2,13 @@ import json
 import math
 import xml.etree.ElementTree as ET
 
-from robonex_common.joints import POLICY_JOINT_ORDER as V2_POLICY_JOINT_ORDER
-from robonex_common.joints import VER3_POLICY_JOINT_ORDER
-from robonex_common.motors import MOTOR_PHYSICS, PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
-from robonex_common.paths import DESCRIPTION_REPO_NAMES, repo_file
+from robonex_rl_lab.assets.robots import ver2 as _ver2_names
+from robonex_rl_lab.assets.robots import ver3 as _ver3_names
+from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, repo_file
+from robonex_rl_lab.assets.robots.robonex import MOTOR_PHYSICS, PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
+
+V2_POLICY_JOINT_ORDER = _ver2_names.POLICY_JOINT_ORDER
+VER3_POLICY_JOINT_ORDER = _ver3_names.POLICY_JOINT_ORDER
 
 from . import robot_contract_v2 as v2
 
@@ -58,14 +61,14 @@ def v3_name(name):
 LEG_JOINTS = tuple(v3_name(n) for n in v2.LEG_JOINTS)
 LEG_ARTICULATION_ORDER = tuple(CONSTANTS["policy_joint_order"])
 if set(LEG_JOINTS) != set(VER3_POLICY_JOINT_ORDER) or len(LEG_JOINTS) != len(VER3_POLICY_JOINT_ORDER):
-    raise RuntimeError(f"ver3 leg joints {LEG_JOINTS} are not robonex-common's ver3 policy joints {VER3_POLICY_JOINT_ORDER}")
+    raise RuntimeError(f"ver3 leg joints {LEG_JOINTS} are not the rl_lab robot definition's ver3 policy joints {VER3_POLICY_JOINT_ORDER}")
 if tuple(v3_name(n) for n in V2_POLICY_JOINT_ORDER) != VER3_POLICY_JOINT_ORDER:
-    raise RuntimeError("the ver2 -> ver3 leg name map disagrees with robonex-common's ver3 names by motor id")
+    raise RuntimeError("the ver2 -> ver3 leg name map disagrees with the rl_lab ver3 names by motor id")
 if LEG_ARTICULATION_ORDER != VER3_POLICY_JOINT_ORDER:
     diff = [(i, a, e) for i, (a, e) in enumerate(zip(LEG_ARTICULATION_ORDER, VER3_POLICY_JOINT_ORDER)) if a != e]
     raise RuntimeError(
         f"ver3 leg articulation order {LEG_ARTICULATION_ORDER} ({CONSTANTS_PATH} policy_joint_order) differs from "
-        f"robonex-common VER3_POLICY_JOINT_ORDER {VER3_POLICY_JOINT_ORDER} (index, got, expected: "
+        f"robonex_rl_lab VER3_POLICY_JOINT_ORDER {VER3_POLICY_JOINT_ORDER} (index, got, expected: "
         f"{diff or 'lengths differ'})")
 V2_TO_V3 = {n: v3_name(n) for n in v2.LEG_JOINTS}
 V2_TO_V3.update(BODY_MAP)

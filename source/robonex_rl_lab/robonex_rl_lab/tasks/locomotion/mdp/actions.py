@@ -7,7 +7,7 @@ import torch
 
 from isaaclab.envs.mdp.actions import JointPositionAction, JointPositionActionCfg
 from isaaclab.utils import configclass
-from robonex_common.foot_roll import FOOT_ROLL_ITERATIONS
+from robonex_sdk_py.safety.foot_roll import FOOT_ROLL_ITERATIONS
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv

@@ -18,9 +18,20 @@ try:
 except ImportError as error:
     raise SystemExit(f"Missing PyYAML ({error}); run with robonex-description/.venv/bin/python")
 
-from robonex_common.foot_roll import clip_foot_roll
-from robonex_common.paths import DESCRIPTION_REPO_NAMES, resolve_repo
-from robonex_common.runtime import ObservationHistory, gait_phase_at
+from robonex_sdk_py.safety.foot_roll import clip_foot_roll
+
+
+def _robonex_rl_lab_package():
+    if "robonex_rl_lab" not in sys.modules:
+        package = types.ModuleType("robonex_rl_lab")
+        package.__path__ = [str(Path(__file__).resolve().parents[2] / "source/robonex_rl_lab/robonex_rl_lab")]
+        sys.modules["robonex_rl_lab"] = package
+
+
+_robonex_rl_lab_package()
+
+from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, resolve_repo
+from robonex_rl_lab.policy.runtime import ObservationHistory, gait_phase_at
 
 ISAAC_LEG_ARTICULATION_ORDER = (
     "left_hip_yaw_joint",
