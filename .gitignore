@@ -18,3 +18,4 @@ etc/
 MUJOCO_LOG.TXT
 
 tests/
+source/robonex_rl_lab/robonex_walking/
