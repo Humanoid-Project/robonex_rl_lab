@@ -48,17 +48,13 @@ deploy/
 │   │       ├── telemetry_rerun.py
 │   │       └── timing_report.py
 │   └── tests/
-├── etc/
-│   └── mujoco_real_bridge/
-│       ├── mujoco_to_real.py
-│       ├── real_to_mujoco.py
-│       ├── slider_sender.py
-│       ├── slider_link.py
-│       └── tests/
-└── sysid/
-    ├── joint_probe.py
-    ├── analyze_probe.py
-    └── tests/
+└── etc/
+    └── mujoco_real_bridge/
+        ├── mujoco_to_real.py
+        ├── real_to_mujoco.py
+        ├── slider_sender.py
+        ├── slider_link.py
+        └── tests/
 ```
 
 <br>
@@ -350,49 +346,7 @@ python3 etc/mujoco_real_bridge/real_to_mujoco.py --once --motor-id all
 
 <br>
 
-## sysid
-
-### `joint_probe.py`
-
-Drives ONE motor of a hung robot around its current position and logs feedback at the command rate; refuses a PD torque demand (kp × amplitude) above the motor's continuous rating.
-
-| Command | Option | Default | Description |
-| --- | --- | --- | --- |
-| - | `--motor-id` | `Required` | The single `ver3` motor to move |
-| - | `--profile` | `Required` | `step` (latency), `triangle` (hysteresis), `chirp` (frequency response) |
-| - | `--amplitude` | `0.05` | rad, at most 0.15 |
-| - | `--duration` | `20.0` | s, at most 120 |
-| - | `--hold` | `1.0` | step: seconds per level |
-| - | `--period` | `10.0` | triangle: seconds per cycle |
-| - | `--f0` / `--f1` | `0.2` / `5.0` | chirp: start / end frequency (Hz) |
-| - | `--rate` | `200.0` | Command and feedback rate (Hz), 50–250 |
-| - | `--gain-scale` | `1.0` | Fraction of the walking gains |
-| - | `--output` | `results/sysid/<stamp>_id<ID>_<profile>.csv` | CSV path (never overwritten) |
-| - | `--allow-foreign-readers` | Off | Start even when the CAN channel already carries traffic; warn instead of refusing |
-| - | `--allow-placeholder-limits` | Off | Allow an arm or head motor (`16`–`27`) inside its unmeasured limits |
-
-```bash
-# Example
-python3 sysid/joint_probe.py --motor-id 1 --profile step --amplitude 0.05
-python3 sysid/joint_probe.py --motor-id 1 --profile triangle --amplitude 0.05 --period 10 --duration 30
-python3 sysid/joint_probe.py --motor-id 1 --profile chirp --amplitude 0.03 --f0 0.2 --f1 5 --duration 40
-python3 sysid/joint_probe.py --motor-id 27 --profile step --amplitude 0.05 --allow-placeholder-limits
-```
-
-<br>
-
-### `analyze_probe.py`
-
-| Command | Option | Default | Description |
-| --- | --- | --- | --- |
-| - | `csv` | `Required` | One or more `joint_probe.py` recordings |
-| - | `--threshold-deg` | `0.2` | Step: motion-onset threshold |
-| - | `--output` | - | JSON output path |
-
-```bash
-# Example
-python3 sysid/analyze_probe.py results/sysid/*_id1_*.csv --output /tmp/probe.json
-```
+System identification (`joint_probe.py`, `analyze_probe.py`) moved to robstride-motor-test `scripts/measurements/sysid/`.
 
 <br>
 

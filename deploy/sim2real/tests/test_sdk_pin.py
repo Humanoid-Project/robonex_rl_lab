@@ -31,7 +31,7 @@ def test_requirements_pin_matches_the_guard_and_the_installed_sdk():
 def test_no_deploy_module_imports_robonex_common():
     offenders = []
     sources = [
-        path for sub in ("sim2real", "sim2sim", "etc", "sysid") for path in sorted((ROOT / sub).rglob("*.py"))
+        path for sub in ("sim2real", "sim2sim", "etc") for path in sorted((ROOT / sub).rglob("*.py"))
         if "tests" not in path.relative_to(ROOT).parts
     ]
     assert len(sources) > 15
