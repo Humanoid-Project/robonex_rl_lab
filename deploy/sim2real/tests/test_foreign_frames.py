@@ -222,3 +222,14 @@ def test_virtual_hub_counters_reach_the_shutdown_line(virtual_hub, modules):
     line = new.foreign_frames_line({v.channel: v.hub.foreign_frames})
     assert line == f"Foreign CAN frames: {v.channel} reads 1 control 1 other 0"
     assert new.foreign_frames_line({"can0": {"reads": 0, "control": 0, "other": 0}}) is None
+
+
+def test_a_short_feedback_frame_from_our_own_motor_is_not_counted_as_foreign(virtual_hub):
+    hub = virtual_hub.hub
+    short = can.Message(arbitration_id=_feedback(1).arbitration_id, data=bytes(5), is_extended_id=True)
+    assert hub.route(short) is None
+    assert hub.short_own_frames == 1 and hub.foreign_frames == {"reads": 0, "control": 0, "other": 0}
+    stranger = can.Message(arbitration_id=_feedback(9).arbitration_id, data=bytes(5), is_extended_id=True)
+    assert hub.route(stranger) is None
+    assert hub.short_own_frames == 1 and hub.foreign_frames["other"] == 1
+    assert hub.route(_feedback(1)) is virtual_hub.motor

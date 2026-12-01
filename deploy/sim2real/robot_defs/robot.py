@@ -94,7 +94,7 @@ STOP_LIMITS_BY_ID = {
     motor_id: (math.radians(lower), math.radians(upper)) for motor_id, (lower, upper) in STOP_LIMITS_DEG.items()
 }
 FOOT_ROLL_LIMIT_RAD = math.radians(FOOT_ROLL_LIMIT_DEG)
-POLICY_MOTOR_ORDER = tuple(next(i for i, n in ver3.NAME_BY_ID.items() if n == name) for name in ver3.POLICY_JOINT_ORDER)
+POLICY_MOTOR_ORDER = (1, 7, 2, 8, 3, 9, 4, 10, 6, 5, 12, 11)
 
 
 @dataclass(frozen=True)

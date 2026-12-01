@@ -18,6 +18,7 @@ from robonex_sdk_py.robstride.motor import drain
 from robonex_sdk_py.safety.foot_roll import clip_foot_roll, foot_roll
 from robonex_sdk_py.robstride.protocol import (
     COMM_ENABLE,
+    COMM_FEEDBACK,
     COMM_OPERATION,
     COMM_PARAMETER_READ,
     COMM_PARAMETER_WRITE,
@@ -313,14 +314,24 @@ class TimestampedFeedbackHub(FeedbackHub):
         super().__init__(bus, motors, host_id)
         self.channel = channel
         self.foreign_frames = {"reads": 0, "control": 0, "other": 0}
+        self.short_own_frames = 0
         self.foreign_control = None
         self.reader_warned = False
 
     def route(self, msg, now=None):
         motor = super().route(msg, now)
         if motor is None:
-            self.classify_foreign(msg)
+            if self.own_short_frame(msg):
+                self.short_own_frames += 1
+            else:
+                self.classify_foreign(msg)
         return motor
+
+    def own_short_frame(self, msg):
+        if not msg.is_extended_id or getattr(msg, "is_error_frame", False) or len(msg.data) >= 8:
+            return False
+        comm_type, data16, destination = parse_arbitration_id(msg.arbitration_id)
+        return comm_type == COMM_FEEDBACK and destination == self.host_id and (data16 & 0xFF) in self.motors
 
     def classify_foreign(self, msg):
         if not msg.is_extended_id or getattr(msg, "is_error_frame", False):
