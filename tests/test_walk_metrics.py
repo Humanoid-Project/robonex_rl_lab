@@ -5,13 +5,13 @@ from types import SimpleNamespace
 
 import torch
 
-SOURCE = Path(__file__).resolve().parents[1] / "source" / "robonex_walking"
+SOURCE = Path(__file__).resolve().parents[1] / "source" / "robonex_rl_lab"
 if str(SOURCE) not in sys.path:
     sys.path.insert(0, str(SOURCE))
 
 MODULE = (
     SOURCE
-    / "robonex_walking/tasks/manager_based/robonex_walking/mdp/walk_metrics.py"
+    / "robonex_rl_lab/tasks/locomotion/mdp/walk_metrics.py"
 )
 
 

@@ -7,7 +7,7 @@ import robonex_common
 ROBONEX_COMMON_VERSION = "2.8.0"
 if robonex_common.__version__ != ROBONEX_COMMON_VERSION:
     raise ImportError(
-        f"robonex_walking is pinned to robonex-common {ROBONEX_COMMON_VERSION}, "
+        f"robonex_rl_lab is pinned to robonex-common {ROBONEX_COMMON_VERSION}, "
         f"but {robonex_common.__version__} is installed ({robonex_common.__file__})"
     )
 

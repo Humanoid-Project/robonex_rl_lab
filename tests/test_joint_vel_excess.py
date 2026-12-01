@@ -13,7 +13,7 @@ import torch
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 REWARDS = TASK / "mdp/rewards.py"
 JOINT_SPEED = TASK / "mdp/joint_speed.py"
 TRACKING = TASK / "mdp/tracking.py"
@@ -25,9 +25,9 @@ W104_RUN = Path(
     str(Path(__file__).resolve().parents[1]) + "/logs/rsl_rl/robonex_walking_v2_edu/"
     "2026-10-03_03-42-50_W104s43a_v2_edu_trackexc200_s43"
 )
-TRACKING_MODULE = "robonex_walking.tasks.manager_based.robonex_walking.mdp.tracking"
-JOINT_SPEED_MODULE = "robonex_walking.tasks.manager_based.robonex_walking.mdp.joint_speed"
-FUNC = "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:joint_vel_excess_l2"
+TRACKING_MODULE = "robonex_rl_lab.tasks.locomotion.mdp.tracking"
+JOINT_SPEED_MODULE = "robonex_rl_lab.tasks.locomotion.mdp.joint_speed"
+FUNC = "robonex_rl_lab.tasks.locomotion.mdp.rewards:joint_vel_excess_l2"
 
 LEG_JOINTS = (
     "l_hip_yaw_joint", "l_hip_pitch_joint", "l_hip_roll_joint", "l_knee_pitch_joint",

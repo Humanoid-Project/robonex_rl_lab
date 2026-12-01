@@ -14,8 +14,8 @@ TensorDict = pytest.importorskip("tensordict").TensorDict
 from robonex_common.runtime import OBSERVATION_HISTORY_LENGTH, OBSERVATION_SIZE, OBSERVATION_TERM_SIZES
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "source/robonex_walking/robonex_walking"
-TASK = PKG / "tasks/manager_based/robonex_walking"
+PKG = ROOT / "source/robonex_rl_lab/robonex_rl_lab"
+TASK = PKG / "tasks/locomotion"
 SMOOTH = PKG / "algorithms/smooth_ppo.py"
 SYMMETRY = TASK / "mdp/symmetry.py"
 ENV_CFG = TASK / "ver2_locomotion_v0_env_cfg.py"

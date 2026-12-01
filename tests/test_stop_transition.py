@@ -11,7 +11,7 @@ import torch
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 OBS = TASK / "mdp/observations.py"
 REWARDS = TASK / "mdp/rewards.py"
 EVENTS = TASK / "mdp/events.py"

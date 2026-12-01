@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EFFECTS = ROOT / "scripts/rsl_rl/deploy_effects.py"
 EVAL = ROOT / "scripts/rsl_rl/eval_commands.py"
-ENV_CFG = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/ver2_locomotion_v0_env_cfg.py"
+ENV_CFG = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion/ver2_locomotion_v0_env_cfg.py"
 
 
 def effects():

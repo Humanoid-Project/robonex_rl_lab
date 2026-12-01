@@ -7,11 +7,11 @@ version = "0.1.0"
 category = "isaaclab"
 readme  = "README.md"
 
-title = "RoboNex Walking"
+title = "RoboNex RL Lab"
 author = "Humanoid-Project"
 maintainer = "Humanoid-Project"
-description = "Flat-ground walking training for the RoboNex humanoid"
-repository = "https://github.com/Humanoid-Project/robonex-walking.git"
+description = "Reinforcement learning environments for RoboNex humanoid robots"
+repository = "https://github.com/Humanoid-Project/robonex_rl_lab.git"
 keywords = ["robonex", "humanoid", "walking", "locomotion", "isaaclab"]
 
 [dependencies]
@@ -23,7 +23,7 @@ keywords = ["robonex", "humanoid", "walking", "locomotion", "isaaclab"]
 # NOTE: Add additional dependencies here
 
 [[python.module]]
-name = "robonex_walking"
+name = "robonex_rl_lab"
 
 [isaac_lab_settings]
 # TODO: Uncomment and list any apt dependencies here.

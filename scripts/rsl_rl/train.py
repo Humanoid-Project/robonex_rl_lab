@@ -108,7 +108,7 @@ from isaaclab_tasks.utils.hydra import hydra_task_config
 # import logger
 logger = logging.getLogger(__name__)
 
-import robonex_walking.tasks  # noqa: F401
+import robonex_rl_lab.tasks  # noqa: F401
 from deploy_effects import robot_identity
 
 torch.backends.cuda.matmul.allow_tf32 = True
@@ -152,8 +152,8 @@ class DiagnosticVecEnvWrapper(RslRlVecEnvWrapper):
         sensors = getattr(scene, "sensors", {}) if scene is not None else {}
         self.walk_metrics = None
         if "contact_forces" in sensors:
-            from robonex_walking.tasks.manager_based.robonex_walking.mdp.actions import action_term_slice
-            from robonex_walking.tasks.manager_based.robonex_walking.mdp.walk_metrics import (
+            from robonex_rl_lab.tasks.locomotion.mdp.actions import action_term_slice
+            from robonex_rl_lab.tasks.locomotion.mdp.walk_metrics import (
                 WalkMetrics,
             )
             self.walk_action_slice = action_term_slice(manager, "joint_pos")
@@ -168,10 +168,10 @@ class DiagnosticVecEnvWrapper(RslRlVecEnvWrapper):
         self.joint_speed = None
         terminations = getattr(self.unwrapped, "termination_manager", None)
         if scene is not None and terminations is not None:
-            from robonex_walking.tasks.manager_based.robonex_walking.mdp.joint_speed import (
+            from robonex_rl_lab.tasks.locomotion.mdp.joint_speed import (
                 JointSpeedMetrics,
             )
-            from robonex_walking.tasks.manager_based.robonex_walking.mdp.tracking import (
+            from robonex_rl_lab.tasks.locomotion.mdp.tracking import (
                 SentTrackingMetrics,
             )
             self.sent_tracking = SentTrackingMetrics(scene["robot"], term._joint_ids, term._joint_names)

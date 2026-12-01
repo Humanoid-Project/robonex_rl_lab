@@ -92,7 +92,7 @@ class RobotIdentityTest(unittest.TestCase):
             ("ver3", "full", ("joint_pos",)): "RoboNex-Ver3-Locomotion-v0",
             ("ver3", "full", ("arm_pos", "joint_pos")): "RoboNex-Ver3-Locomotion-v1",
         })
-        init = (ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/__init__.py").read_text()
+        init = (ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion/__init__.py").read_text()
         for task in self.effects.TASK_BY_IDENTITY.values():
             self.assertIn('id="%s"' % task, init)
 

@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 EVENTS = TASK / "mdp/events.py"
 EFFECTS = ROOT / "scripts/rsl_rl/deploy_effects.py"
 EVAL = ROOT / "scripts/rsl_rl/eval_commands.py"
@@ -173,7 +173,7 @@ class EventUnderPinTest(unittest.TestCase):
 
 SAVED_DR = """events:
   randomize_base_com:
-    func: robonex_walking.tasks.manager_based.robonex_walking.mdp.events:randomize_rigid_body_com_offset
+    func: robonex_rl_lab.tasks.locomotion.mdp.events:randomize_rigid_body_com_offset
     mode: reset
     params:
       com_range:

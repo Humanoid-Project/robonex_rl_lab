@@ -11,7 +11,7 @@ import _cfg_stub_build as stub  # noqa: E402
 def main(source_root, isaaclab_root):
     sys.meta_path.insert(0, stub._Finder())
     sys.path[:0] = [source_root, isaaclab_root]
-    pkg = "robonex_walking.tasks.manager_based.robonex_walking"
+    pkg = "robonex_rl_lab.tasks.locomotion"
     from isaaclab.utils import class_to_dict
 
     v2 = importlib.import_module(pkg + ".ver2_locomotion_v0_env_cfg")

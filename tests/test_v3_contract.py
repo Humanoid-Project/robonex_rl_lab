@@ -7,7 +7,7 @@ import types
 import unittest
 from pathlib import Path
 
-TASK = Path(__file__).resolve().parents[1] / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = Path(__file__).resolve().parents[1] / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 DESC = Path(__file__).resolve().parents[2] / "robonex-description"
 PLAYER = Path(__file__).resolve().parents[1] / "scripts/sim_to_sim/play_v3_mujoco.py"
 HAS_V3 = (DESC / "ver3/ver3_constants.json").exists()

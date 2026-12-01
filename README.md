@@ -44,7 +44,7 @@ Currently supports RoboNex **Ver.2** (12-DoF legs) and **Ver.3** (12-DoF legs, 5
 
     ```bash
     conda activate isaacsim
-    python -m pip install -e robonex_rl_lab/source/robonex_walking
+    python -m pip install -e robonex_rl_lab/source/robonex_rl_lab
     ```
 
     `robonex-common` is installed with it at the version pinned by `ROBONEX_COMMON_VERSION` in `robot_contract_v2.py`.
@@ -90,7 +90,7 @@ Currently supports RoboNex **Ver.2** (12-DoF legs) and **Ver.3** (12-DoF legs, 5
 ## Structure
 
 ```text
-robonex-walking/
+robonex_rl_lab/
 ├── README.md
 ├── scripts/
 │   ├── list_envs.py
@@ -107,7 +107,7 @@ robonex-walking/
 │       └── eval/judge.py
 ├── tests/
 │   └── pre-train.sh
-└── source/robonex_walking/
+└── source/robonex_rl_lab/
 ```
 
 | Task | Model |
@@ -126,7 +126,7 @@ Runs every test in `tests/` with pytest; extra arguments go to pytest.
 
 ```bash
 # Example
-cd ~/humanoid_project/robonex-walking
+cd ~/humanoid_project/robonex_rl_lab
 conda activate isaacsim
 
 ./tests/pre-train.sh
@@ -163,7 +163,7 @@ Logs go to `logs/rsl_rl/robonex_walking_v2_edu/<date>_<run_name>/`.
 
 ```bash
 # Example
-cd ~/humanoid_project/robonex-walking
+cd ~/humanoid_project/robonex_rl_lab
 conda activate isaacsim
 
 python scripts/rsl_rl/train.py \

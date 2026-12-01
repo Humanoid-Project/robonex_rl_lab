@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-ACTIONS = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/mdp/actions.py"
+ACTIONS = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion/mdp/actions.py"
 DEPLOY_SAFETY = ROOT.parent / "robonex-deploy/scripts/sim_to_real/safety.py"
 
 
@@ -26,7 +26,7 @@ class SlewLimitStepTest(unittest.TestCase):
     def setUp(self):
         self.step = load_function(ACTIONS, "slew_limit_step", {"torch": torch})
         if not DEPLOY_SAFETY.exists():
-            self.skipTest("robonex-deploy checkout not found next to robonex-walking")
+            self.skipTest("robonex-deploy checkout not found next to robonex_rl_lab")
         namespace = {"math": math, "clamp": clamp, "dataclass": dataclass}
         self.axis_limiter = dataclass(load_function(DEPLOY_SAFETY, "AxisLimiter", namespace))
 
@@ -67,7 +67,7 @@ if __name__ == "__main__":
 
 class SlewLagRewardTest(unittest.TestCase):
     def test_lag_penalty_is_zero_without_lag_and_saturates(self):
-        rewards = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/mdp/rewards.py"
+        rewards = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion/mdp/rewards.py"
         ns = {"torch": torch, "ManagerBasedRLEnv": object}
         tree = ast.parse(rewards.read_text())
         nodes = [n for n in tree.body if getattr(n, "name", None) in ("_bounded_square", "_saturate", "slew_lag_l2")]

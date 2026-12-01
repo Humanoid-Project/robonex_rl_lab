@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 EVENTS = TASK / "mdp/events.py"
 REWARDS = TASK / "mdp/rewards.py"
 V2_CFG = TASK / "ver2_locomotion_v0_env_cfg.py"

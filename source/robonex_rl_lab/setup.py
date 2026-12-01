@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Installation script for the 'robonex_walking' python package."""
+"""Installation script for the 'robonex_rl_lab' python package."""
 
 import ast
 import os
@@ -16,7 +16,7 @@ EXTENSION_PATH = os.path.dirname(os.path.realpath(__file__))
 # Read the extension.toml file
 EXTENSION_TOML_DATA = toml.load(os.path.join(EXTENSION_PATH, "config", "extension.toml"))
 CONTRACT_PATH = os.path.join(
-    EXTENSION_PATH, "robonex_walking", "tasks", "manager_based", "robonex_walking", "robot_contract_v2.py"
+    EXTENSION_PATH, "robonex_rl_lab", "tasks", "locomotion", "robot_contract_v2.py"
 )
 with open(CONTRACT_PATH) as contract_file:
     ROBONEX_COMMON_VERSION = next(
@@ -33,8 +33,8 @@ INSTALL_REQUIRES = [
 
 # Installation operation
 setup(
-    name="robonex_walking",
-    packages=["robonex_walking"],
+    name="robonex_rl_lab",
+    packages=["robonex_rl_lab", "robonex_walking"],
     author=EXTENSION_TOML_DATA["package"]["author"],
     maintainer=EXTENSION_TOML_DATA["package"]["maintainer"],
     url=EXTENSION_TOML_DATA["package"]["repository"],

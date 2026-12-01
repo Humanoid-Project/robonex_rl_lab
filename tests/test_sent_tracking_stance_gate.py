@@ -30,7 +30,7 @@ W104_RUN = Path(
     str(Path(__file__).resolve().parents[1]) + "/logs/rsl_rl/robonex_walking_v2_edu/"
     "2026-10-03_11-56-34_W104s44a_v2_edu_trackexc200_s44"
 )
-FUNC = "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:sent_tracking_excess_l2"
+FUNC = "robonex_rl_lab.tasks.locomotion.mdp.rewards:sent_tracking_excess_l2"
 ORIGINAL = '''
 def original(env, floor_deg=20.0, asset_cfg=None):
     asset = env.scene[asset_cfg.name]

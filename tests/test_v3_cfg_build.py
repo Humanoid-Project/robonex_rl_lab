@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "source/robonex_walking"
+SOURCE = ROOT / "source/robonex_rl_lab"
 HELPER = Path(__file__).resolve().parent / "_cfg_stub_build.py"
 GOLDEN = Path(__file__).resolve().parent / "golden/v2_edu_cfg.json"
 ISAACLAB = Path.home() / "IsaacLab/source/isaaclab"

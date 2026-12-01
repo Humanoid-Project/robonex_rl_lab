@@ -10,7 +10,7 @@ import torch
 from robonex_common.foot_roll import FOOT_ROLL_ITERATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 DATA = Path(os.environ.get("HUMANOID_DATA", Path.home() / ".agents/departments/humanoid/data"))
 SCAN = DATA / "analysis/walking-etc/diag/2026-09-27_ver2_ankle_limits/ankle_workspace_l.json"
 

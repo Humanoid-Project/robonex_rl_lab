@@ -8,8 +8,8 @@ from unittest import mock
 import robonex_common
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "source/robonex_walking"
-CONTRACT = PKG / "robonex_walking/tasks/manager_based/robonex_walking/robot_contract_v2.py"
+PKG = ROOT / "source/robonex_rl_lab"
+CONTRACT = PKG / "robonex_rl_lab/tasks/locomotion/robot_contract_v2.py"
 SETUP = PKG / "setup.py"
 
 

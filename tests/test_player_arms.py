@@ -17,7 +17,7 @@ LEGS = ["left_hip_yaw_joint", "right_hip_yaw_joint", "left_hip_pitch_joint", "ri
         "left_ankle_lower_joint", "left_ankle_upper_joint", "right_ankle_lower_joint", "right_ankle_upper_joint"]
 ARMS = ["%s_%s_joint" % (side, role) for side in ("left", "right")
         for role in ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll")]
-OBS = "robonex_walking.tasks.manager_based.robonex_walking.mdp.observations:"
+OBS = "robonex_rl_lab.tasks.locomotion.mdp.observations:"
 ISAAC_OBS = "isaaclab.envs.mdp.observations:"
 
 

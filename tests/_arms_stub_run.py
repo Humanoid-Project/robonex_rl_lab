@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _cfg_stub_build as stub  # noqa: E402
 
-PKG = "robonex_walking.tasks.manager_based.robonex_walking"
+PKG = "robonex_rl_lab.tasks.locomotion"
 NUM_ENVS = 3
 DECIMATION = 8
 
@@ -92,8 +92,8 @@ def _actions(torch, cfg, v3, out):
     out["leg_ids"] = leg_ids
     out["step_dt"] = env.step_dt
 
-    from robonex_walking.algorithms.smooth_ppo import resolve_action_scales
-    from robonex_walking.tasks.manager_based.robonex_walking.agents.rsl_rl_ppo_cfg import (
+    from robonex_rl_lab.algorithms.smooth_ppo import resolve_action_scales
+    from robonex_rl_lab.tasks.locomotion.agents.rsl_rl_ppo_cfg import (
         V3ArmsPPORunnerCfg,
         V3PPORunnerCfg,
     )

@@ -4,7 +4,7 @@
   "joint_pos": {
    "actuation_delay_substeps": null,
    "asset_name": "robot",
-   "class_type": "robonex_walking.tasks.manager_based.robonex_walking.mdp.actions:Ver2JointPositionAction",
+   "class_type": "robonex_rl_lab.tasks.locomotion.mdp.actions:Ver2JointPositionAction",
    "clip": {
     "l_ankle_lower_joint": [
      "__tuple__",
@@ -291,7 +291,7 @@
  },
  "curriculum": {
   "lin_vel_cmd": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.curriculums:lin_vel_cmd_levels",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.curriculums:lin_vel_cmd_levels",
    "params": {}
   }
  },
@@ -299,7 +299,7 @@
  "episode_length_s": 20,
  "events": {
   "push_robot": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:push_robot_with_sway_marker",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:push_robot_with_sway_marker",
    "interval_range_s": [
     "__tuple__",
     10.0,
@@ -324,7 +324,7 @@
    }
   },
   "push_standing": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:push_standing_with_sway_marker",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:push_standing_with_sway_marker",
    "interval_range_s": [
     "__tuple__",
     4.0,
@@ -349,7 +349,7 @@
    }
   },
   "randomize_base_com": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.events:randomize_rigid_body_com_offset",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.events:randomize_rigid_body_com_offset",
    "interval_range_s": null,
    "is_global_time": false,
    "min_step_count_between_reset": 0,
@@ -427,7 +427,7 @@
    }
   },
   "randomize_gait_clock": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.events:randomize_gait_clock_offset",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.events:randomize_gait_clock_offset",
    "interval_range_s": null,
    "is_global_time": false,
    "min_step_count_between_reset": 0,
@@ -471,7 +471,7 @@
    }
   },
   "randomize_joint_friction": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.events:randomize_joint_coulomb_friction",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.events:randomize_joint_coulomb_friction",
    "interval_range_s": null,
    "is_global_time": false,
    "min_step_count_between_reset": 0,
@@ -570,7 +570,7 @@
    }
   },
   "randomize_joint_zero": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.events:randomize_joint_zero_offset",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.events:randomize_joint_zero_offset",
    "interval_range_s": null,
    "is_global_time": false,
    "min_step_count_between_reset": 0,
@@ -739,7 +739,7 @@
    }
   },
   "reset_leg_joints": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.events:reset_closed_loop_to_default",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.events:reset_closed_loop_to_default",
    "interval_range_s": null,
    "is_global_time": false,
    "min_step_count_between_reset": 0,
@@ -774,7 +774,7 @@
    }
   },
   "sustained_base_load": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.events:apply_sustained_base_load",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.events:apply_sustained_base_load",
    "interval_range_s": null,
    "is_global_time": false,
    "min_step_count_between_reset": 0,
@@ -900,7 +900,7 @@
    "gait_phase": {
     "clip": null,
     "flatten_history_dim": true,
-    "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.observations:gait_phase",
+    "func": "robonex_rl_lab.tasks.locomotion.mdp.observations:gait_phase",
     "history_length": 0,
     "modifiers": null,
     "noise": null,
@@ -914,7 +914,7 @@
    "imu_ang_vel": {
     "clip": null,
     "flatten_history_dim": true,
-    "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.observations:delayed_imu_ang_vel",
+    "func": "robonex_rl_lab.tasks.locomotion.mdp.observations:delayed_imu_ang_vel",
     "history_length": 0,
     "modifiers": null,
     "noise": {
@@ -953,7 +953,7 @@
    "joint_pos_rel": {
     "clip": null,
     "flatten_history_dim": true,
-    "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.observations:delayed_joint_state",
+    "func": "robonex_rl_lab.tasks.locomotion.mdp.observations:delayed_joint_state",
     "history_length": 0,
     "modifiers": null,
     "noise": {
@@ -998,7 +998,7 @@
    "joint_vel_rel": {
     "clip": null,
     "flatten_history_dim": true,
-    "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.observations:delayed_joint_state",
+    "func": "robonex_rl_lab.tasks.locomotion.mdp.observations:delayed_joint_state",
     "history_length": 0,
     "modifiers": null,
     "noise": {
@@ -1043,7 +1043,7 @@
    "projected_gravity": {
     "clip": null,
     "flatten_history_dim": true,
-    "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.observations:delayed_imu_projected_gravity_biased",
+    "func": "robonex_rl_lab.tasks.locomotion.mdp.observations:delayed_imu_projected_gravity_biased",
     "history_length": 0,
     "modifiers": null,
     "noise": {
@@ -1101,12 +1101,12 @@
  "rerender_on_reset": false,
  "rewards": {
   "action_rate": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:action_rate_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:action_rate_l2_bounded",
    "params": {},
    "weight": -0.2
   },
   "action_smoothness": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:action_smoothness_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:action_smoothness_l2",
    "params": {
     "ramp_start": 0.2,
     "ramp_steps": 7200,
@@ -1120,12 +1120,12 @@
    "weight": 0.5
   },
   "ang_vel_xy": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:ang_vel_xy_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:ang_vel_xy_l2_bounded",
    "params": {},
    "weight": -0.1
   },
   "ang_vel_xy_push_gated": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:ang_vel_xy_push_gated",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:ang_vel_xy_push_gated",
    "params": {
     "recovery_s": 1.5,
     "scale": 0.5
@@ -1133,14 +1133,14 @@
    "weight": 0.0
   },
   "base_height": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:base_height_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:base_height_l2_bounded",
    "params": {
     "target_height": 0.93991
    },
    "weight": -0.3
   },
   "com_forward_margin": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:com_forward_margin_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:com_forward_margin_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1183,7 +1183,7 @@
    "weight": -0.5
   },
   "energy": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:energy_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:energy_l2_bounded",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1215,7 +1215,7 @@
    "weight": -0.05
   },
   "feet_clearance": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:feet_clearance_clock_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:feet_clearance_clock_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1271,7 +1271,7 @@
    "weight": -0.5
   },
   "feet_contact_force": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:feet_contact_force_mean_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:feet_contact_force_mean_l2",
    "params": {
     "scale": 1000000.0,
     "sensor_cfg": {
@@ -1294,7 +1294,7 @@
    "weight": -1.0
   },
   "feet_gait": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:feet_gait_centred",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:feet_gait_centred",
    "params": {
     "command_name": "base_velocity",
     "offset": [
@@ -1322,7 +1322,7 @@
    "weight": 1.0
   },
   "feet_touchdown_descent": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:feet_touchdown_descent_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:feet_touchdown_descent_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1363,7 +1363,7 @@
    "weight": 0.0
   },
   "feet_width": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:feet_stance_width_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:feet_stance_width_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1393,12 +1393,12 @@
    "weight": -0.3
   },
   "flat_orientation": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:flat_orientation_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:flat_orientation_l2_bounded",
    "params": {},
    "weight": -1.0
   },
   "flight_phase": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:both_feet_off_ground",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:both_feet_off_ground",
    "params": {
     "sensor_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1419,14 +1419,14 @@
    "weight": -0.2
   },
   "foot_roll_clip_excess": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:foot_roll_clip_excess_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:foot_roll_clip_excess_l2",
    "params": {
     "scale": 0.01
    },
    "weight": -1.0
   },
   "foot_slip": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:foot_slip_latest_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:foot_slip_latest_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1463,7 +1463,7 @@
    "weight": -0.3
   },
   "joint_acc": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:joint_acc_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:joint_acc_l2_bounded",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1495,7 +1495,7 @@
    "weight": -0.05
   },
   "joint_deviation_yaw_roll": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:joint_deviation_l1_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:joint_deviation_l1_bounded",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1516,7 +1516,7 @@
    "weight": -0.2
   },
   "joint_load": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:joint_load_rating_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:joint_load_rating_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1595,7 +1595,7 @@
    "weight": -5.0
   },
   "joint_vel": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:joint_vel_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:joint_vel_l2_bounded",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1627,7 +1627,7 @@
    "weight": -0.1
   },
   "joint_vel_excess": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:joint_vel_excess_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:joint_vel_excess_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1661,17 +1661,17 @@
    "weight": 0.0
   },
   "lin_vel_y": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:lin_vel_y_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:lin_vel_y_l2_bounded",
    "params": {},
    "weight": -0.3
   },
   "lin_vel_z": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:lin_vel_z_l2_bounded",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:lin_vel_z_l2_bounded",
    "params": {},
    "weight": -0.1
   },
   "sent_tracking_excess": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:sent_tracking_excess_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:sent_tracking_excess_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1721,14 +1721,14 @@
    "weight": 0.0
   },
   "slew_lag": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:slew_lag_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:slew_lag_l2",
    "params": {
     "scale": 0.0025
    },
    "weight": 0.0
   },
   "stand_hip_roll_load": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:standing_joint_load_l1",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:standing_joint_load_l1",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1756,7 +1756,7 @@
    "weight": -0.2
   },
   "stand_still": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:stand_still_airborne",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:stand_still_airborne",
    "params": {
     "recovery_gate": [
      "__tuple__",
@@ -1785,7 +1785,7 @@
    "weight": -2.0
   },
   "stand_still_pose": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:stand_still_pose_l1",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:stand_still_pose_l1",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1813,7 +1813,7 @@
    "weight": -1.0
   },
   "target_clip_excess": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:target_clip_excess_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:target_clip_excess_l2",
    "params": {
     "max_excess": 2.0
    },
@@ -1825,7 +1825,7 @@
    "weight": -5.0
   },
   "torque_overrun": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:torque_overrun_l2",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:torque_overrun_l2",
    "params": {
     "asset_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -1885,21 +1885,21 @@
    "weight": -0.05
   },
   "track_ang_vel_z": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:track_ang_vel_z_exp",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:track_ang_vel_z_exp",
    "params": {
     "std": 0.5
    },
    "weight": 1.0
   },
   "track_lin_vel_x": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:track_lin_vel_x_exp",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:track_lin_vel_x_exp",
    "params": {
     "std": 0.15
    },
    "weight": 3.0
   },
   "track_lin_vel_y_cycle": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:track_lin_vel_y_cycle_exp",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:track_lin_vel_y_cycle_exp",
    "params": {
     "std": 0.15,
     "window_steps": 40
@@ -2169,7 +2169,7 @@
    }
   },
   "imu": {
-   "class_type": "robonex_walking.tasks.manager_based.robonex_walking.mdp.observations:DelayedImu",
+   "class_type": "robonex_rl_lab.tasks.locomotion.mdp.observations:DelayedImu",
    "debug_vis": false,
    "gravity_bias": [
     "__tuple__",
@@ -2492,7 +2492,7 @@
  },
  "terminations": {
   "bad_joint_vel": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:unstable_joint_vel",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:unstable_joint_vel",
    "params": {
     "limit": 100.0
    },
@@ -2525,7 +2525,7 @@
    "time_out": false
   },
   "invalid_contact": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:nonfinite_contact",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:nonfinite_contact",
    "params": {
     "sensor_cfg": {
      "body_ids": "slice(None, None, None)",
@@ -2543,7 +2543,7 @@
    "time_out": false
   },
   "invalid_state": {
-   "func": "robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:invalid_state",
+   "func": "robonex_rl_lab.tasks.locomotion.mdp.rewards:invalid_state",
    "params": {},
    "time_out": false
   },

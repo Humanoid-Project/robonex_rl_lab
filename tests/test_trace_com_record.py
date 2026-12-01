@@ -17,7 +17,7 @@ ISAAC_DICT = Path.home() / "IsaacLab/source/isaaclab/isaaclab/utils/dict.py"
 
 DR = {"x": (-0.02, 0.02), "y": (-0.02, 0.02), "z": (0.0, 0.0)}
 ZERO = {"x": (0.0, 0.0), "y": (0.0, 0.0), "z": (0.0, 0.0)}
-FUNC = "robonex_walking.tasks.manager_based.robonex_walking.mdp.events:randomize_rigid_body_com_offset"
+FUNC = "robonex_rl_lab.tasks.locomotion.mdp.events:randomize_rigid_body_com_offset"
 
 SAVED_DR = """events:
   reset_base:

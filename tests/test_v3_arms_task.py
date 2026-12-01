@@ -14,8 +14,8 @@ import pytest
 torch = pytest.importorskip("torch")
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "source/robonex_walking"
-TASK = SOURCE / "robonex_walking/tasks/manager_based/robonex_walking"
+SOURCE = ROOT / "source/robonex_rl_lab"
+TASK = SOURCE / "robonex_rl_lab/tasks/locomotion"
 INIT = TASK / "__init__.py"
 ARMS_CFG = TASK / "ver3_locomotion_v1_env_cfg.py"
 REWARDS = TASK / "mdp/rewards.py"

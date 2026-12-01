@@ -6,6 +6,6 @@ ENV ROBONEX_RL_LAB_PATH=${ROBONEX_RL_LAB_PATH}
 
 COPY . ${ROBONEX_RL_LAB_PATH}
 
-RUN ${ISAACLAB_PATH}/isaaclab.sh -p -m pip install -e ${ROBONEX_RL_LAB_PATH}/source/robonex_walking
+RUN ${ISAACLAB_PATH}/isaaclab.sh -p -m pip install -e ${ROBONEX_RL_LAB_PATH}/source/robonex_rl_lab
 
 WORKDIR ${ROBONEX_RL_LAB_PATH}

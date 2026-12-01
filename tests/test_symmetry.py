@@ -6,11 +6,11 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "source" / "robonex_walking"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "source" / "robonex_rl_lab"))
 
 MODULE = (
     Path(__file__).resolve().parents[1]
-    / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/mdp/symmetry.py"
+    / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion/mdp/symmetry.py"
 )
 
 JOINT_ORDER = [

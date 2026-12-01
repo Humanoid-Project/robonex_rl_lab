@@ -31,7 +31,7 @@ ARMS = ["%s_%s_joint" % (side, role) for side in ("left", "right")
         for role in ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll")]
 NECK = ["neck_yaw_joint", "neck_pitch_joint"]
 ARTICULATION = LEGS + ARMS + NECK
-CONTRACT = "robonex_walking.tasks.manager_based.robonex_walking.robot_contract_v3"
+CONTRACT = "robonex_rl_lab.tasks.locomotion.robot_contract_v3"
 
 
 def load_module(name, path):

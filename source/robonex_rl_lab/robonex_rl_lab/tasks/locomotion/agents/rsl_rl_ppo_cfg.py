@@ -15,7 +15,7 @@ from isaaclab_rl.rsl_rl import (
     RslRlSymmetryCfg,
 )
 from robonex_common.limits import RUNNER_ACTION_CLIP
-from robonex_walking.algorithms import SmoothPPO
+from robonex_rl_lab.algorithms import SmoothPPO
 
 from ..mdp import symmetry
 
@@ -39,7 +39,7 @@ class PPORunnerCfg(RslRlOnPolicyRunnerCfg):
     num_steps_per_env = 24
     max_iterations = 6000
     save_interval = 100
-    experiment_name = "robonex_walking"
+    experiment_name = "robonex_rl_lab"
     clip_actions = RUNNER_ACTION_CLIP
     obs_groups = {"policy": ["policy"], "critic": ["policy", "critic"]}
 

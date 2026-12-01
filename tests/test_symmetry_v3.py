@@ -9,7 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 MODULE = TASK / "mdp/symmetry.py"
 CONSTANTS = ROOT.parent / "robonex-description/ver3/ver3_constants.json"
 HAS_COMMON = importlib.util.find_spec("robonex_common") is not None

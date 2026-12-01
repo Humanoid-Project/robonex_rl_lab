@@ -67,7 +67,7 @@ import torch
 from rsl_rl.runners import OnPolicyRunner
 
 import isaaclab.utils.math as math_utils
-import robonex_walking.tasks  # noqa: F401
+import robonex_rl_lab.tasks  # noqa: F401
 from action_terms import action_blocks, term_rows
 from deploy_effects import (
     BASE_COM_EVENT,

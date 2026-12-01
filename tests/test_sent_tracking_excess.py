@@ -14,7 +14,7 @@ import yaml
 from robonex_common.foot_roll import FOOT_ROLL_ITERATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 REWARDS = TASK / "mdp/rewards.py"
 TRACKING = TASK / "mdp/tracking.py"
 JOINT_SPEED = TASK / "mdp/joint_speed.py"
@@ -28,8 +28,8 @@ W102_RUN = Path(
     str(Path(__file__).resolve().parents[1]) + "/logs/rsl_rl/robonex_walking_v2_edu/"
     "2026-10-02_10-26-01_W102s44_v2_edu_jointdelay_s44"
 )
-TRACKING_MODULE = "robonex_walking.tasks.manager_based.robonex_walking.mdp.tracking"
-JOINT_SPEED_MODULE = "robonex_walking.tasks.manager_based.robonex_walking.mdp.joint_speed"
+TRACKING_MODULE = "robonex_rl_lab.tasks.locomotion.mdp.tracking"
+JOINT_SPEED_MODULE = "robonex_rl_lab.tasks.locomotion.mdp.joint_speed"
 
 LEG_JOINTS = (
     "l_hip_yaw_joint", "l_hip_pitch_joint", "l_hip_roll_joint", "l_knee_pitch_joint",
@@ -115,7 +115,7 @@ def to_cfg(value, key=None):
 
 def new_term(weight=0.0):
     return types.SimpleNamespace(
-        func="robonex_walking.tasks.manager_based.robonex_walking.mdp.rewards:sent_tracking_excess_l2",
+        func="robonex_rl_lab.tasks.locomotion.mdp.rewards:sent_tracking_excess_l2",
         weight=weight,
         params={"floor_deg": 20.0, "asset_cfg": {"name": "robot", "joint_names": list(LEG_JOINTS)}},
     )

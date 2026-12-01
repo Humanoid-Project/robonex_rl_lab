@@ -7,7 +7,7 @@ from pathlib import Path
 import torch
 
 OBS = Path(__file__).resolve().parents[1] / (
-    "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/mdp/observations.py"
+    "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion/mdp/observations.py"
 )
 
 

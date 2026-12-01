@@ -91,7 +91,7 @@ import pathlib
 import torch
 from rsl_rl.runners import OnPolicyRunner
 
-import robonex_walking.tasks  # noqa: F401
+import robonex_rl_lab.tasks  # noqa: F401
 from action_terms import ArmCellStats, action_blocks, extra_action_term_issues, swing_columns, term_config, term_rows
 from deploy_effects import (
     BASE_COM_EVENT,
@@ -118,13 +118,13 @@ from deploy_effects import (
 )
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 from isaaclab_tasks.utils import load_cfg_from_registry, parse_env_cfg
-from robonex_walking.tasks.manager_based.robonex_walking.mdp.events import (
+from robonex_rl_lab.tasks.locomotion.mdp.events import (
     push_standing_by_setting_velocity,
     randomize_joint_coulomb_friction,
 )
-from robonex_walking.tasks.manager_based.robonex_walking.mdp.observations import gait_clock_phase
-from robonex_walking.tasks.manager_based.robonex_walking.mdp.tracking import sent_tracking_error
-from robonex_walking.tasks.manager_based.robonex_walking.mdp.walk_metrics import WalkMetrics
+from robonex_rl_lab.tasks.locomotion.mdp.observations import gait_clock_phase
+from robonex_rl_lab.tasks.locomotion.mdp.tracking import sent_tracking_error
+from robonex_rl_lab.tasks.locomotion.mdp.walk_metrics import WalkMetrics
 from transition_metrics import (
     TRANSITION_CELLS,
     TransitionRecorder,
@@ -602,7 +602,7 @@ def run_transition_cell(name, env, unwrapped, policy, term, forced, joint_names,
 
 def arm_cell_setup(name, term, block, robot, leg_names, device):
     try:
-        from robonex_walking.tasks.manager_based.robonex_walking.robot_contract_v3 import ARM_RATED_TORQUE as rated
+        from robonex_rl_lab.tasks.locomotion.robot_contract_v3 import ARM_RATED_TORQUE as rated
     except ImportError:
         rated = {}
     names = [str(n) for n in term._joint_names]

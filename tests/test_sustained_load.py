@@ -12,7 +12,7 @@ from pathlib import Path
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 EVENTS = TASK / "mdp/events.py"
 CFG = TASK / "ver2_locomotion_v0_env_cfg.py"
 EFFECTS = ROOT / "scripts/rsl_rl/deploy_effects.py"
@@ -20,7 +20,7 @@ EVAL = ROOT / "scripts/rsl_rl/eval_commands.py"
 TRACE = ROOT / "scripts/rsl_rl/sim_joint_trace.py"
 ISAAC = Path.home() / "IsaacLab/source/isaaclab/isaaclab"
 ISAAC_DICT = ISAAC / "utils/dict.py"
-FUNC = "robonex_walking.tasks.manager_based.robonex_walking.mdp.events:apply_sustained_base_load"
+FUNC = "robonex_rl_lab.tasks.locomotion.mdp.events:apply_sustained_base_load"
 
 ZERO = {"x": (0.0, 0.0), "y": (0.0, 0.0), "z": (0.0, 0.0)}
 FORCE_DR = {"x": (-2.0, 2.0), "y": (-3.0, 3.0), "z": (0.0, 0.0)}

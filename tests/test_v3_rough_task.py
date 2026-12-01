@@ -14,7 +14,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+TASK = ROOT / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 TERRAIN = TASK / "mdp/terrain.py"
 REWARDS = TASK / "mdp/rewards.py"
 OBSERVATIONS = TASK / "mdp/observations.py"
@@ -624,7 +624,7 @@ def _diff(a, b):
 def dumps():
     if not HAS_BUILD:
         pytest.skip("Isaac Lab source, robonex-description ver3 or robonex_common missing")
-    proc = subprocess.run([sys.executable, str(HELPER), str(ROOT / "source/robonex_walking"), str(ISAACLAB)],
+    proc = subprocess.run([sys.executable, str(HELPER), str(ROOT / "source/robonex_rl_lab"), str(ISAACLAB)],
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stderr[-4000:]
     return json.loads(proc.stdout)
@@ -641,7 +641,7 @@ def test_building_the_rough_cfg_leaves_the_flat_dumps_alone(dumps):
 def test_rough_differs_from_v3_full_only_in_the_terrain_terms(dumps):
     v3, rough = _decode(dumps["v3_before"]), _decode(dumps["rough"])
     got = _diff(v3, rough)
-    prefix = "robonex_walking.tasks.manager_based.robonex_walking.mdp."
+    prefix = "robonex_rl_lab.tasks.locomotion.mdp."
     expected_funcs = {
         "rewards.flat_orientation.func": "terrain:flat_orientation_l2_bounded",
         "rewards.base_height.func": "terrain:base_height_l2_bounded",
@@ -703,8 +703,8 @@ import numpy as np
 sys.path.insert(0, sys.argv[1] + "/tests")
 import _cfg_stub_build as stub
 sys.meta_path.insert(0, stub._Finder())
-sys.path[:0] = [sys.argv[1] + "/source/robonex_walking", sys.argv[2]]
-pkg = "robonex_walking.tasks.manager_based.robonex_walking"
+sys.path[:0] = [sys.argv[1] + "/source/robonex_rl_lab", sys.argv[2]]
+pkg = "robonex_rl_lab.tasks.locomotion"
 rough = importlib.import_module(pkg + ".ver3_locomotion_v1_env_cfg")
 terrain_mdp = importlib.import_module(pkg + ".mdp.terrain")
 from isaaclab.terrains import TerrainGenerator

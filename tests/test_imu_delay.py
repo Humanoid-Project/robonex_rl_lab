@@ -5,7 +5,7 @@ from pathlib import Path
 
 import torch
 
-ROOT = Path(__file__).resolve().parents[1] / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
+ROOT = Path(__file__).resolve().parents[1] / "source/robonex_rl_lab/robonex_rl_lab/tasks/locomotion"
 OBS = ROOT / "mdp/observations.py"
 ENV_CFG = ROOT / "ver2_locomotion_v0_env_cfg.py"
 NAMES = {"DelayedImu", "DelayedImuCfg", "delayed_imu_ang_vel", "delayed_imu_projected_gravity"}
