@@ -441,6 +441,36 @@ python scripts/random_agent.py \
 
 <br>
 
+<!--
+## Deploy
+
+After training, test the policy in MuJoCo (sim2sim), then deploy it on the robot (sim2real).
+
+### Setup
+
+```bash
+# Example
+TODO
+```
+
+### Sim2Sim
+
+```bash
+# Example
+TODO
+```
+
+### Sim2Real
+
+```bash
+# Example
+TODO
+```
+
+<br>
+
+-->
+
 ## License
 
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright 2026 RoboNex. Files from the Isaac Lab
