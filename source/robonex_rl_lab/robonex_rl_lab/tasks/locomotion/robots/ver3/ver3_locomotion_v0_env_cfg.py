@@ -102,8 +102,7 @@ class RoboNexVer3LocomotionV0EnvCfg(RoboNexVer2LocomotionV0EnvCfg):
                 value = getattr(cfg, attr)
                 if isinstance(value, dict):
                     setattr(cfg, attr, {_RENAME.get(k, k): w for k, w in value.items()})
-        if self.model_variant == "full":
-            legs.update(_upper_actuators())
+        legs.update(_upper_actuators())
         robot.actuators = legs
         self.scene.contact_forces.prim_path = "{ENV_REGEX_NS}/Robot/.*_ankle_pitch_link"
         self.scene.illegal_contacts.prim_path = (
@@ -120,9 +119,8 @@ class RoboNexVer3LocomotionV0EnvCfg(RoboNexVer2LocomotionV0EnvCfg):
             weight=YAW_CYCLE_WEIGHT,
             params={"std": YAW_CYCLE_STD, "window_steps": YAW_CYCLE_WINDOW_STEPS},
         )
-        if self.model_variant == "full":
-            self.events.neck_target = self._neck_target_term()
-            self.events.arm_target = self._arm_target_term()
+        self.events.neck_target = self._neck_target_term()
+        self.events.arm_target = self._arm_target_term()
 
     def _neck_target_term(self):
         step_s = self.sim.dt * self.decimation

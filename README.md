@@ -38,7 +38,7 @@ Currently supports RoboNex **Ver.2** (12-DoF legs) and **Ver.3** (12-DoF legs, 5
 
     ```bash
     git clone https://github.com/Humanoid-Project/robonex_rl_lab.git
-    git clone https://github.com/Humanoid-Project/robonex-description.git
+    git clone https://github.com/Humanoid-Project/robonex_description.git
     ```
   - Use a python interpreter that has Isaac Lab installed, install the library in editable mode using:
 
@@ -50,22 +50,25 @@ Currently supports RoboNex **Ver.2** (12-DoF legs) and **Ver.3** (12-DoF legs, 5
     `robonex-sdk-python` is installed with it at the version pinned by `ROBONEX_SDK_VERSION` in `assets/robots/robonex.py`.
 - Prepare the robot model files
 
-  - The USD files are not in git. Build them from the URDF in `robonex-description` (closed loops are added in a second step):
+  - The Isaac USDs (closed loops applied) are in `robonex_description` at
+    `robots/ver2_description/usd/ver2_closed_loop/ver2_closed_loop.usd` and
+    `robots/ver3_description/usd/ver3_closed_loop/ver3_closed_loop.usd`. Rebuild one after a URDF change (the second
+    step needs `scripts/apply_physical_loops.py`, which the description keeps local, not in git):
 
     ```bash
-    cd robonex-description
+    cd robonex_description
     ~/IsaacLab/isaaclab.sh -p ~/IsaacLab/scripts/tools/convert_urdf.py \
-      $PWD/ver3/isaac/full/closed_loop_mesh/robonex_ver3_full_closed_loop_mesh.urdf \
-      $PWD/ver3/isaac/full/closed_loop_mesh/robonex_ver3_full_closed_loop_mesh.usd \
+      $PWD/robots/ver3_description/urdf/ver3_closed_loop.urdf \
+      $PWD/robots/ver3_description/usd/ver3_closed_loop/ver3_closed_loop.usd \
       --joint-stiffness 40.0 --joint-damping 2.0 --headless
-    ~/IsaacLab/isaaclab.sh -p ver3/isaac/scripts/apply_physical_loops.py \
-      ver3/isaac/full/closed_loop_mesh/robonex_ver3_full_closed_loop_mesh.usd --headless
+    ~/IsaacLab/isaaclab.sh -p robots/ver3_description/scripts/apply_physical_loops.py \
+      robots/ver3_description/usd/ver3_closed_loop/ver3_closed_loop.usd --headless
     ```
   - The description is found as a sibling directory, or set `ROBONEX_DESCRIPTION_ROOT`:
 
     | Variable | Required | Default | Description |
     | --- | :---: | --- | --- |
-    | `ROBONEX_DESCRIPTION_ROOT` | No | Sibling `robonex-description` | Description checkout |
+    | `ROBONEX_DESCRIPTION_ROOT` | No | Sibling `robonex_description` or `robonex-description` | Description checkout |
 
 - Verify that the environments are correctly installed by:
 

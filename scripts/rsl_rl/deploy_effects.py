@@ -341,10 +341,26 @@ def apply_joint_zero_pin(env_cfg, offsets_deg=None, template=None, keep_training
     }
 
 
+DESCRIPTION_LAYOUT_NOTE = "robonex-description moved to robots/verN_description (2026-12-01)"
 MOVED_DESCRIPTION_PATHS = (
     ("/robonex-description/new_urdf/", "/robonex-description/ver2/",
      "Ver.2 USD regenerated 2026-09-27 with the decided hip limits; runs before W73 trained on the older limits"),
+    ("/robonex-description/ver2/isaac/edu/closed_loop_mesh/robonex_edu_closed_loop_mesh.usd",
+     "/robonex-description/robots/ver2_description/usd/ver2_closed_loop/ver2_closed_loop.usd", DESCRIPTION_LAYOUT_NOTE),
+    ("/robonex-description/ver3/isaac/full/closed_loop_mesh/robonex_ver3_full_closed_loop_mesh.usd",
+     "/robonex-description/robots/ver3_description/usd/ver3_closed_loop/ver3_closed_loop.usd", DESCRIPTION_LAYOUT_NOTE),
 )
+
+
+def moved_description_path(path):
+    notes = []
+    for old, new, note in MOVED_DESCRIPTION_PATHS:
+        for spelling in ("robonex-description", "robonex_description"):
+            old_s, new_s = old.replace("robonex-description", spelling), new.replace("robonex-description", spelling)
+            if old_s in path:
+                path = path.replace(old_s, new_s)
+                notes.append(note)
+    return path, notes
 
 
 def remap_moved_usd(env_cfg):
@@ -352,15 +368,17 @@ def remap_moved_usd(env_cfg):
     path = getattr(spawn, "usd_path", None)
     if not path or pathlib.Path(path).is_file():
         return None
-    for old, new, note in MOVED_DESCRIPTION_PATHS:
-        if old in path and pathlib.Path(path.replace(old, new)).is_file():
-            spawn.usd_path = path.replace(old, new)
-            print(f"[deploy_effects] saved usd_path {path} no longer exists; using {spawn.usd_path} ({note})")
-            return spawn.usd_path
+    moved, notes = moved_description_path(path)
+    if notes and pathlib.Path(moved).is_file():
+        spawn.usd_path = moved
+        print(f"[deploy_effects] saved usd_path {path} no longer exists; using {spawn.usd_path} ({'; '.join(notes)})")
+        return spawn.usd_path
     raise FileNotFoundError(f"saved usd_path {path} does not exist and has no known new location")
 
 
 ROBOT_IDENTITY_PATTERN = re.compile(r"/robonex[-_]description/(ver\d+(?:-\d+)?)/isaac/([a-z]+)/")
+LAYOUT_IDENTITY_PATTERN = re.compile(r"/robonex[-_]description/robots/(ver\d+)_description/usd/")
+LAYOUT_VARIANT = {"ver2": "edu", "ver3": "full"}
 ROBOT_VERSION_ALIASES = {"ver2-3": "ver2"}
 TASK_BY_IDENTITY = {
     ("ver2", "edu", ("joint_pos",)): "RoboNex-Ver2-Locomotion-v0",
@@ -379,13 +397,14 @@ def task_for_identity(identity, action_terms=None):
 def robot_identity(usd_path):
     if not usd_path:
         return None
-    path = str(usd_path)
-    for old, new, _ in MOVED_DESCRIPTION_PATHS:
-        path = path.replace(old, new)
+    path, _ = moved_description_path(str(usd_path))
     match = ROBOT_IDENTITY_PATTERN.search(path)
-    if match is None:
+    if match is not None:
+        return ROBOT_VERSION_ALIASES.get(match.group(1), match.group(1)), match.group(2)
+    match = LAYOUT_IDENTITY_PATTERN.search(path)
+    if match is None or match.group(1) not in LAYOUT_VARIANT:
         return None
-    return ROBOT_VERSION_ALIASES.get(match.group(1), match.group(1)), match.group(2)
+    return match.group(1), LAYOUT_VARIANT[match.group(1)]
 
 
 def saved_action_terms(checkpoint):

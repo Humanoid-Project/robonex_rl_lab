@@ -325,10 +325,20 @@ def joint_order_record(task, usd_path, action_joint_names, articulation_joint_na
     return record
 
 
+VER3_CONSTANTS_LOCATIONS = ("ver3_constants.json", "config/ver3_constants.json")
+
+
 def ver3_constants_path(usd_path):
-    for parent in Path(str(usd_path)).parents:
+    parents = Path(str(usd_path)).parents
+    for parent in parents:
+        for relative in VER3_CONSTANTS_LOCATIONS:
+            if (parent / relative).is_file():
+                return parent / relative
+    for parent in parents:
         if parent.name == "ver3":
             return parent / "ver3_constants.json"
+        if parent.name == "ver3_description":
+            return parent / "config" / "ver3_constants.json"
     return None
 
 

@@ -3,7 +3,7 @@ from dataclasses import dataclass, field, replace
 
 import robonex_sdk_py
 
-ROBONEX_SDK_VERSION = "3.0.0"
+ROBONEX_SDK_VERSION = "3.2.0"
 if robonex_sdk_py.__version__ != ROBONEX_SDK_VERSION:
     raise ImportError(
         f"robonex_rl_lab is pinned to robonex-sdk-python {ROBONEX_SDK_VERSION}, "
@@ -18,7 +18,7 @@ from robonex_sdk_py.robot.joints import (
     MOTOR_BY_ID,
     MOTOR_LIMITS_BY_ID,
 )
-from robonex_sdk_py.robstride.specs import PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
+from robonex_sdk_py.robstride.specs import ARMATURE, PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
 from robonex_sdk_py.safety.foot_roll import FOOT_ROLL_ITERATIONS, clip_foot_roll, foot_roll
 from robonex_sdk_py.ver3.robot import FOOT_ROLL_COEFFS, FOOT_ROLL_LIMIT_DEG, FOOT_ROLL_PAIR_IDS, STOP_LIMITS_DEG
 from robonex_sdk_py.ver3.robot import MOTOR_IDS
@@ -47,31 +47,26 @@ JOINT_CONTROL_GAINS = {
 }
 MOTOR_PHYSICS = {
     "rs02": {
-        "armature": 0.0042,
         "frictionloss": 0.0,
         "static_friction": 0.0,
         "viscous_friction": 0.0,
     },
     "rs03": {
-        "armature": 0.02,
         "frictionloss": 0.0,
         "static_friction": 0.0,
         "viscous_friction": 0.0,
     },
     "rs00": {
-        "armature": 0.001,
         "frictionloss": 0.0,
         "static_friction": 0.0,
         "viscous_friction": 0.0,
     },
     "rs05": {
-        "armature": 0.0007,
         "frictionloss": 0.0,
         "static_friction": 0.0,
         "viscous_friction": 0.0,
     },
     "rs10p": {
-        "armature": 0.00625,
         "frictionloss": 0.0,
         "static_friction": 0.0,
         "viscous_friction": 0.0,
@@ -257,7 +252,7 @@ def actuator_parameters(model="ver3"):
                 for joint in ACTUATED_JOINTS
                 if joint.motor_model == motor
             },
-            "armature": values["armature"],
+            "armature": ARMATURE[motor],
             "friction": values["static_friction"],
             "dynamic_friction": values["frictionloss"],
             "viscous_friction": values["viscous_friction"],
@@ -337,6 +332,7 @@ if set(JOINT_BY_ID) != set(VER3.joint_limits_by_id()):
     raise ValueError("robot models do not cover the SDK's leg motors")
 
 __all__ = [
+    "ARMATURE",
     "ACTION_POSES",
     "ACTION_REACH_SIGMA",
     "ACTION_SCALE_RAD",

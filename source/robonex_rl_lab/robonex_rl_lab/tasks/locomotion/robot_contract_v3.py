@@ -4,8 +4,8 @@ import xml.etree.ElementTree as ET
 
 from robonex_rl_lab.assets.robots import ver2 as _ver2_names
 from robonex_rl_lab.assets.robots import ver3 as _ver3_names
-from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, repo_file
-from robonex_rl_lab.assets.robots.robonex import MOTOR_PHYSICS, PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
+from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, description_file, repo_file
+from robonex_rl_lab.assets.robots.robonex import ARMATURE, PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
 
 V2_POLICY_JOINT_ORDER = _ver2_names.POLICY_JOINT_ORDER
 VER3_POLICY_JOINT_ORDER = _ver3_names.POLICY_JOINT_ORDER
@@ -13,13 +13,13 @@ VER3_POLICY_JOINT_ORDER = _ver3_names.POLICY_JOINT_ORDER
 from . import robot_contract_v2 as v2
 
 MODEL_VERSION = "ver3"
-VARIANTS = ("full", "legs")
+VARIANTS = ("full",)
 
 
 def _constants():
     path = repo_file(
         DESCRIPTION_REPO_NAMES,
-        "%s/%s_constants.json" % (MODEL_VERSION, MODEL_VERSION),
+        description_file(MODEL_VERSION, "constants"),
         env_var="ROBONEX_DESCRIPTION_ROOT",
         anchors=(__file__,),
     )
@@ -34,7 +34,7 @@ def robot_usd(variant):
         raise ValueError(f"unknown ver3 variant {variant!r}; expected one of {VARIANTS}")
     return repo_file(
         DESCRIPTION_REPO_NAMES,
-        "%s/isaac/%s/closed_loop_mesh/robonex_%s_%s_closed_loop_mesh.usd" % (MODEL_VERSION, variant, MODEL_VERSION, variant),
+        description_file(MODEL_VERSION, "usd"),
         env_var="ROBONEX_DESCRIPTION_ROOT",
         anchors=(__file__,),
     )
@@ -119,10 +119,11 @@ def _isaac_passive_name(name):
 
 
 def closed_loop_default_joint_pos(variant):
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown ver3 variant {variant!r}; expected one of {VARIANTS}")
     pos = {name: float(_default[name]) for name in LEG_JOINTS}
     pos.update({_isaac_passive_name(n): v for n, v in CONSTANTS["home_passive_pos"].items()})
-    if variant == "full":
-        pos.update({name: 0.0 for name in UPPER_JOINTS})
+    pos.update({name: 0.0 for name in UPPER_JOINTS})
     return pos
 
 
@@ -144,7 +145,7 @@ UPPER_GAINS = {
     "neck_yaw": (20.0, 1.0),
     "neck_pitch": (20.0, 1.0),
 }
-UPPER_ARMATURE = {motor: MOTOR_PHYSICS[motor]["armature"] for motor in sorted(set(UPPER_MOTOR.values()))}
+UPPER_ARMATURE = {motor: ARMATURE[motor] for motor in sorted(set(UPPER_MOTOR.values()))}
 UPPER_VELOCITY_LIMIT = {motor: VELOCITY_LIMIT[motor] for motor in sorted(set(UPPER_MOTOR.values()))}
 ARM_ROLE = {name: name.split("_", 1)[1].removesuffix("_joint") for name in ARM_JOINTS}
 ARM_MOTOR = {name: UPPER_MOTOR[role] for name, role in ARM_ROLE.items()}
@@ -156,7 +157,7 @@ def isaac_urdf(variant):
         raise ValueError(f"unknown ver3 variant {variant!r}; expected one of {VARIANTS}")
     return repo_file(
         DESCRIPTION_REPO_NAMES,
-        "%s/isaac/%s/closed_loop_mesh/robonex_%s_%s_closed_loop_mesh.urdf" % (MODEL_VERSION, variant, MODEL_VERSION, variant),
+        description_file(MODEL_VERSION, "urdf"),
         env_var="ROBONEX_DESCRIPTION_ROOT",
         anchors=(__file__,),
     )

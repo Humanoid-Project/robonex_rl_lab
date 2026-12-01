@@ -16,7 +16,16 @@ def _robonex_rl_lab_package():
 
 _robonex_rl_lab_package()
 
-from robonex_rl_lab.assets.robots.paths import COMMON_REPO_NAMES, DESCRIPTION_REPO_NAMES, git_commit, resolve_repo
+from robonex_rl_lab.assets.robots.paths import (
+    COMMON_REPO_NAMES,
+    DESCRIPTION_REPO_NAMES,
+    current_description_path,
+    description_file,
+    description_relative,
+    description_version,
+    git_commit,
+    resolve_repo,
+)
 from robonex_rl_lab.assets.robots.robonex import (
     ACTION_POSES,
     ROBOT_MODELS,
@@ -40,11 +49,12 @@ from robonex_rl_lab.policy.runtime import (
 )
 
 TASKS = {"ver2_edu": "RoboNex-Ver2-Locomotion-v0"}
-DESCRIPTION_MODELS = {"ver2_edu": "ver2/mujoco/robot/edu/scene.xml"}
+DESCRIPTION_MODELS = {"ver2_edu": description_file("ver2", "scene")}
 VER3_TASKS = {"full": "RoboNex-Ver3-Locomotion-v0"}
-VER3_DESCRIPTION_MODELS = {"full": "ver3/mujoco/robot/full/scene.xml"}
+VER3_DESCRIPTION_MODELS = {"full": description_file("ver3", "scene")}
 ROBOT_MODEL_CHOICES = tuple(sorted({*TASKS, *VER3_MODELS}))
-SCENE_BY_TRAINED_MODEL = {"/ver2-3/": "ver2/mujoco/robot/edu/scene.xml", "/ver2/": "ver2/mujoco/robot/edu/scene.xml"}
+SCENE_BY_TRAINED_MODEL = {"/ver2-3/": description_file("ver2", "scene"), "/ver2/": description_file("ver2", "scene"),
+                          "/robots/ver2_description/": description_file("ver2", "scene")}
 RETIRED_TRAINED_MODELS = ("/ver2-2/",)
 CURRENT_VER2_FROM_RUN_DATE = "2026-11-02"
 VER2_4_FROM_RUN_DATE = "2026-11-15"
@@ -57,6 +67,8 @@ def trained_on_previous_ver2(saved_env):
     text = saved_env.read_text()
     if "robonex-description/ver2-3/" in text:
         return True
+    if "robonex-description/robots/ver2_description/" in text:
+        return False
     if "robonex-description/ver2/" in text:
         return saved_env.parent.parent.name[:10] < VER2_4_FROM_RUN_DATE
     return None
@@ -87,6 +99,8 @@ def trained_description_model(saved_env):
             raise SystemExit(f"{saved_env}: trained on the removed robonex-description{marker} model; it cannot be exported")
     if "robonex-description/ver2-3/" in text:
         return SCENE_BY_TRAINED_MODEL["/ver2-3/"]
+    if "robonex-description/robots/ver2_description/" in text:
+        return SCENE_BY_TRAINED_MODEL["/robots/ver2_description/"]
     if "robonex-description/ver2/" in text:
         run_date = saved_env.parent.parent.name[:10]
         if run_date < CURRENT_VER2_FROM_RUN_DATE:
@@ -96,7 +110,7 @@ def trained_description_model(saved_env):
 
 
 def description_model_warning(requested, trained):
-    if requested is None or trained is None or requested.split("/")[0] == trained.split("/")[0]:
+    if requested is None or trained is None or description_version(requested) == description_version(trained):
         return None
     return f"WARNING: --description-model {requested}, but the checkpoint was trained on {trained}"
 
@@ -104,9 +118,9 @@ def description_model_warning(requested, trained):
 def description_model_refusal(requested, robot, trained):
     if requested is None:
         return None
-    if (requested.split("/")[0] == "ver3") != (robot in VER3_MODELS):
+    if (description_version(requested) == "ver3") != (robot in VER3_MODELS):
         return f"--description-model {requested} is not a model of robot {robot}; a ver3 policy needs a ver3 scene and the reverse"
-    if robot in VER3_MODELS and requested != trained:
+    if robot in VER3_MODELS and current_description_path(requested) != current_description_path(trained):
         return f"--description-model {requested}, but the checkpoint was trained on {trained}"
     return None
 
@@ -224,7 +238,7 @@ def check_ver3_joint_order(saved_env, variant, description_root):
         return str(record_path)
     import json
 
-    constants = Path(description_root) / "ver3" / "ver3_constants.json"
+    constants = Path(description_root) / description_relative(description_root, description_file("ver3", "constants"))
     order = tuple(json.loads(constants.read_text(encoding="utf-8"))["policy_joint_order"])
     if order != VER3_POLICY_JOINT_ORDER:
         raise SystemExit(f"{constants}: policy_joint_order {list(order)} differs from robonex_rl_lab "
@@ -513,8 +527,10 @@ def main():
         args.description_model = trained
         print(f"description model: {trained} (the model the checkpoint was trained on)")
     args.description_model = args.description_model or DESCRIPTION_MODELS[args.robot_model]
+    args.description_model = description_relative(description_root, args.description_model)
     description_sha256 = mujoco_bundle_sha256(description_root, args.description_model)
-    if args.description_model == trained and ver3_variant is None:
+    if trained is not None and current_description_path(args.description_model) == current_description_path(trained) \
+            and ver3_variant is None:
         new_pose = abs(DEFAULT_JOINT_POS["l_knee_pitch_joint"] - CURRENT_POSE_KNEE_CRANK) < 1e-12
         check_description_bundle(saved_env, description_sha256, previous=False if new_pose else None)
     if pose != "home":

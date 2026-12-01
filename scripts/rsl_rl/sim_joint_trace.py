@@ -27,7 +27,7 @@ parser.add_argument("--env_index", type=int, default=0, help="Which env's trace 
 parser.add_argument("--out", type=str, required=True)
 parser.add_argument("--seed", type=int, default=0)
 parser.add_argument("--cross_plant", action="store_true",
-                    help="Allow tracing on another variant of the trained robot (e.g. a ver3 legs run on ver3 full)")
+                    help="Allow tracing on another variant of the trained robot (e.g. a ver2-2 run on the current ver2)")
 parser.add_argument("--registry_cfg", action="store_true",
                     help="Use the current task config instead of the checkpoint's params/env.yaml")
 parser.add_argument("--keep_randomization", action="store_true",
@@ -252,7 +252,7 @@ def main():
         actuated = [n for actuator in asset.actuators.values() for n in actuator.joint_names]
         upper_names = upper_trace_joints(list(asset.joint_names), joint_names, actuated)
         if not upper_names:
-            raise SystemExit("--upper_joints: the robot has no actuated joint outside the action term (legs variant?)")
+            raise SystemExit("--upper_joints: the robot has no actuated joint outside the action term (a ver2 robot?)")
         print(f"[trace] upper joints: {upper_names}")
     upper_ids = [list(asset.joint_names).index(n) for n in upper_names]
 

@@ -2,7 +2,7 @@ import json
 import math
 from pathlib import Path
 
-from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, repo_file
+from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, description_file, repo_file
 from robonex_rl_lab.assets.robots.robonex import ACTION_REACH_SIGMA, DEFAULT_ACTION_MARGIN_RAD, MAX_ACTION_SCALE_RAD
 from robonex_rl_lab.assets.robots.robonex import RATED_TORQUE, RUNNER_ACTION_CLIP
 from robonex_rl_lab.assets.robots.robonex import VER2_ACTUATOR_PARAMETERS as ACTUATOR_PARAMETERS
@@ -19,7 +19,7 @@ MODEL_VERSION = {"edu": "ver2"}
 def _constants(version):
     path = repo_file(
         DESCRIPTION_REPO_NAMES,
-        "%s/%s_constants.json" % (version, version),
+        description_file(version, "constants"),
         env_var="ROBONEX_DESCRIPTION_ROOT",
         anchors=(__file__,),
     )
@@ -35,7 +35,7 @@ def robot_usd(variant):
     version = MODEL_VERSION[variant]
     return repo_file(
         DESCRIPTION_REPO_NAMES,
-        "%s/isaac/%s/closed_loop_mesh/robonex_%s_closed_loop_mesh.usd" % (version, variant, variant),
+        description_file(version, "usd"),
         env_var="ROBONEX_DESCRIPTION_ROOT",
         anchors=(__file__,),
     )

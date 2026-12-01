@@ -21,7 +21,7 @@ parser.add_argument("--seed", type=int, default=0, help="Environment seed; keep 
 parser.add_argument("--strict", action="store_true",
                     help="Exit instead of evaluating when the live env disagrees with the checkpoint's params/env.yaml")
 parser.add_argument("--cross_plant", action="store_true",
-                    help="Allow evaluating on another variant of the trained robot (e.g. a ver3 legs run on ver3 full)")
+                    help="Allow evaluating on another variant of the trained robot (e.g. a ver2-2 run on the current ver2)")
 parser.add_argument("--training_cfg", action="store_true",
                     help="Build the env from the checkpoint's params/env.yaml instead of the current code")
 parser.add_argument("--slew_limit", action="store_true",
