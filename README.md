@@ -5,8 +5,8 @@
 # Example
 cd ~/humanoid_project
 git clone https://github.com/Humanoid-Project/robonex-deploy.git
-git clone https://github.com/Humanoid-Project/robonex-description.git
-git clone --branch v2.8.0 https://github.com/Humanoid-Project/robonex-common.git
+git clone https://github.com/Humanoid-Project/robonex_description.git robonex-description
+git clone --branch v2.8.0 https://github.com/Humanoid-Project/robonex_sdk_python.git robonex-common
 cd robonex-deploy
 python3 -m venv .venv
 source .venv/bin/activate
