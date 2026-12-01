@@ -17,5 +17,4 @@ test-log/
 etc/
 MUJOCO_LOG.TXT
 
-# Tests are kept locally, not on GitHub (user, 2026-12-01)
 tests/
