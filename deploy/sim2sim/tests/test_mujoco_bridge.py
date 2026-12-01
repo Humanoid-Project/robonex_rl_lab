@@ -105,26 +105,26 @@ def test_included_robot_hash_follows_the_scene_include(tmp_path):
     spec = importlib.util.spec_from_file_location("isaac_to_mujoco_include", root / "sim2sim/isaac2mujoco.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    (tmp_path / "ver2_edu.xml").write_text("<mujoco/>")
-    scene = tmp_path / "scene_edu.xml"
-    scene.write_text('<mujoco><include file="ver2_edu.xml"/></mujoco>')
-    assert module.sibling_robot_hash(scene) == module.file_hash(tmp_path / "ver2_edu.xml")
+    (tmp_path / "ver3_full.xml").write_text("<mujoco/>")
+    scene = tmp_path / "scene_full.xml"
+    scene.write_text('<mujoco><include file="ver3_full.xml"/></mujoco>')
+    assert module.sibling_robot_hash(scene) == module.file_hash(tmp_path / "ver3_full.xml")
     scene.write_text("<mujoco/>")
     assert module.sibling_robot_hash(scene) is None
 
 
 def test_new_layout_without_legacy_file_and_clear_refusal(tmp_path):
-    new = tmp_path / "robots" / "ver2_description" / "mjcf"
+    new = tmp_path / "robots" / "ver3_description" / "mjcf"
     new.mkdir(parents=True)
-    (new / "scene_edu_fixed.xml").write_text("<mujoco/>")
-    candidates = ("robots/ver2_description/mjcf/scene_edu_fixed.xml", "ver2/mujoco/robot/edu/scene_fixed.xml")
+    (new / "scene_fixed.xml").write_text("<mujoco/>")
+    candidates = ("robots/ver3_description/mjcf/scene_fixed.xml", "ver3/mujoco/robot/full/scene_fixed.xml")
     assert bridge.description_relative(tmp_path, candidates) == candidates[0]
     old = tmp_path / "old"
-    (old / "ver2" / "mujoco" / "robot" / "edu").mkdir(parents=True)
-    (old / "ver2" / "mujoco" / "robot" / "edu" / "scene_fixed.xml").write_text("<mujoco/>")
+    (old / "ver3" / "mujoco" / "robot" / "full").mkdir(parents=True)
+    (old / "ver3" / "mujoco" / "robot" / "full" / "scene_fixed.xml").write_text("<mujoco/>")
     assert bridge.description_relative(old, candidates) == candidates[1]
     with pytest.raises(FileNotFoundError, match="no robots/legacy_paths.yaml there"):
-        bridge.description_relative(tmp_path, "ver2/mujoco/robot/edu/scene.xml")
+        bridge.description_relative(tmp_path, "ver3/mujoco/robot/full/scene.xml")
 
 
 def test_free_base_scene_is_welded_in_memory(tmp_path):

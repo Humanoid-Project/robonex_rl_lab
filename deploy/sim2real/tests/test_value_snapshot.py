@@ -30,5 +30,5 @@ def test_deploy_values_equal_the_frozen_common_2_8_0_snapshot():
 def test_the_snapshot_is_not_empty():
     frozen = json.loads(SNAPSHOT.read_text())
     assert len(frozen["models"]["ver3"]["names_by_id"]) == 24
-    assert frozen["models"]["ver3"]["hold_joint_pos"] and not frozen["models"]["ver2_edu"]["hold_joint_pos"]
+    assert frozen["models"]["ver3"]["hold_joint_pos"] and list(frozen["models"]) == ["ver3"]
     assert len(frozen["motor_limits_by_id"]) == 24 and frozen["imu"]["DEFAULT_IMU_BAUDRATE"] == 921600

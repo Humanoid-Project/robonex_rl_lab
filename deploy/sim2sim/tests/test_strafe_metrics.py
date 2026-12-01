@@ -13,6 +13,7 @@ from robot_defs.robot import action_normalization
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "sim2sim/isaac2mujoco.py"
+VER3_POLICY = "2026-11-30_WA4s44E_v3full_w197_2k_c280_iter1999"
 
 
 def load(path, name):
@@ -88,12 +89,18 @@ def test_yaw_frame_and_contact_filter(mj, monkeypatch):
 
 
 def rollout(module, tmp_path, name, duration=3.6, **overrides):
-    deploy = Path(os.environ.get("ROBONEX_DEPLOY_TEST_ROOT", "/home/polygon/humanoid_project/robonex-deploy"))
-    policy = deploy / "policies/2026-10-08_W113s43E_v2_2_edu_base_iter999/policy.onnx"
-    description = Path(os.environ.get("ROBONEX_DESCRIPTION_ROOT", "/home/polygon/humanoid_project/robonex-description"))
     from mujoco_bridge import description_relative
-    scene = description / description_relative(
-        description, ("robots/ver2_description/mjcf/scene_edu.xml", "ver2/mujoco/robot/edu/scene.xml"))
+    from robot_defs.paths import DESCRIPTION_REPO_NAMES, resolve_repo
+
+    policy = ROOT / "policies" / VER3_POLICY / "policy.onnx"
+    if not policy.is_file():
+        pytest.skip(f"ver3 policy not present: {policy}")
+    try:
+        description = resolve_repo(DESCRIPTION_REPO_NAMES, "ROBONEX_DESCRIPTION_ROOT", anchors=(ROOT,))
+        scene = description / description_relative(
+            description, ("robots/ver3_description/mjcf/scene_full.xml", "ver3/mujoco/robot/full/scene.xml"))
+    except FileNotFoundError as error:
+        pytest.skip(f"robonex-description ver3 full scene not found: {error}")
     manifest = json.loads(policy.with_name("policy_manifest.json").read_text())
     offsets, scales, clips = action_normalization(0.01, model=manifest["robot_model"])
     manifest["action_offsets"] = [offsets[name] for name in manifest["joint_order"]]

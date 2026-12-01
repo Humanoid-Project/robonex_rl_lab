@@ -448,8 +448,7 @@ def hold_window_reason(mid, position, target, window, source):
         return None
     return (
         f"ID {mid} {source} {math.degrees(position):+.2f} deg is {math.degrees(delta):+.2f} deg from its hold pose "
-        f"{math.degrees(target):+.2f} deg (window {math.degrees(window):.0f} deg); move it by hand to its hold pose, "
-        "or run without --zero-head to leave it unpowered"
+        f"{math.degrees(target):+.2f} deg (window {math.degrees(window):.0f} deg); move it by hand to its hold pose"
     )
 
 

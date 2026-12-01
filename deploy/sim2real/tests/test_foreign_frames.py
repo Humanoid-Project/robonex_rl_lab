@@ -26,7 +26,7 @@ from test_policy_to_real_recording import FakeHub, load_meta, run_full_deploy
 from test_policy_to_real_timing import make_contract, modules
 
 CONTRACT = make_contract()
-LEG_IDS = [motor_ids_by_name("ver2_edu")[name] for name in CONTRACT.joint_order]
+LEG_IDS = [motor_ids_by_name("ver3")[name] for name in CONTRACT.joint_order]
 
 
 def _feedback(motor_id):

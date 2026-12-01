@@ -37,12 +37,12 @@ def contract():
 
 
 WIDE_ANKLE_CLIPS = {
-    "l_ankle_lower_joint": (-0.862665, 0.513599), "l_ankle_upper_joint": (-0.269253, 0.862665),
-    "r_ankle_lower_joint": (-0.513599, 0.862665), "r_ankle_upper_joint": (-0.862665, 0.269253),
+    "left_ankle_lower_joint": (-0.862665, 0.513599), "left_ankle_upper_joint": (-0.269253, 0.862665),
+    "right_ankle_lower_joint": (-0.513599, 0.862665), "right_ankle_upper_joint": (-0.862665, 0.269253),
 }
 WIDE_ANKLE_SCALES = {
-    "l_ankle_lower_joint": 0.211194, "l_ankle_upper_joint": 0.169625,
-    "r_ankle_lower_joint": 0.211194, "r_ankle_upper_joint": 0.169625,
+    "left_ankle_lower_joint": 0.211194, "left_ankle_upper_joint": 0.169625,
+    "right_ankle_lower_joint": 0.211194, "right_ankle_upper_joint": 0.169625,
 }
 
 
@@ -82,7 +82,7 @@ def judge_targets(itm, contract, actions, period):
 
 def deploy_targets(ptr, contract, actions, period):
     pipeline = ActionPipeline(contract)
-    motor_ids = [motor_ids_by_name("ver2_edu")[name] for name in contract.joint_order]
+    motor_ids = [motor_ids_by_name("ver3")[name] for name in contract.joint_order]
     start = {mid: float(p) for mid, p in zip(motor_ids, contract.action_offsets)}
     log = []
     motors = {mid: FakeMotor(mid, start[mid], log, True) for mid in motor_ids}
@@ -180,7 +180,7 @@ class SteppingClock:
 
 
 def test_commander_stamps_first_and_last_frame(ptr, contract, monkeypatch):
-    motor_ids = [motor_ids_by_name("ver2_edu")[name] for name in contract.joint_order]
+    motor_ids = [motor_ids_by_name("ver3")[name] for name in contract.joint_order]
     start = {mid: float(p) for mid, p in zip(motor_ids, contract.action_offsets)}
     clock = SteppingClock(1_000_000)
     log = []

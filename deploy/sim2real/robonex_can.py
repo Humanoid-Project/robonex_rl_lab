@@ -95,9 +95,6 @@ def actuator_names_by_id(model_name):
     return {motor_id: name.removesuffix("_joint") for motor_id, name in _model_names(model_name)}
 
 
-MOTOR_ACTUATORS = actuator_names_by_id("ver2_edu")
-
-
 def stop_idle_motors(buses, active_ids, host_id=HOST_ID, motor_ids=None):
     """Send one stop frame to every registered motor that shares an open bus but is not being controlled."""
     stopped = []

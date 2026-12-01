@@ -15,8 +15,8 @@ from test_policy_to_real_timing import POLICY_TO_REAL, load_module, make_contrac
 
 ROOT = Path(__file__).resolve().parents[2]
 VER3_POLICY = ROOT / "policies" / "2026-11-28_WA4s44E_v3full_w197_2k_c270_iter1999"
-VER2_POLICY_IDS = [1, 7, 2, 8, 3, 9, 4, 10, 6, 5, 12, 11]
-VER2_ROLL_PAIRS = [(5, 6, 1.0), (11, 12, -1.0)]
+POLICY_IDS = [1, 7, 2, 8, 3, 9, 4, 10, 6, 5, 12, 11]
+ROLL_PAIRS = [(5, 6, 1.0), (11, 12, -1.0)]
 
 
 def ver3_contract():
@@ -31,35 +31,35 @@ def ptr():
     return load_module("policy_to_real_ver3_names", POLICY_TO_REAL)
 
 
-def test_ver2_policy_ids_match_the_frozen_baseline(ptr):
+def test_harness_policy_ids_match_the_frozen_order(ptr):
     contract = make_contract()
-    assert [mid for _, mid in ptr.joint_row_order(contract)] == VER2_POLICY_IDS
-    assert ptr.joint_row_order(contract)[0] == ("l_hip_yaw_joint", 1)
+    assert [mid for _, mid in ptr.joint_row_order(contract)] == POLICY_IDS
+    assert ptr.joint_row_order(contract)[0] == ("left_hip_yaw_joint", 1)
 
 
 def test_ver3_contract_gives_the_same_ids_and_leg_gains(ptr):
     contract = ver3_contract()
     rows = ptr.joint_row_order(contract)
-    assert [mid for _, mid in rows] == VER2_POLICY_IDS
+    assert [mid for _, mid in rows] == POLICY_IDS
     assert rows[0] == ("left_hip_yaw_joint", 1)
     kp, kd = ptr.resolve_gains(1.0)
     v3 = robot_model("ver3").names_by_id
     from robot_defs.robot import control_gains
     gains = control_gains("ver3")
-    assert all((kp[mid], kd[mid]) == gains[v3[mid]] for mid in VER2_POLICY_IDS)
+    assert all((kp[mid], kd[mid]) == gains[v3[mid]] for mid in POLICY_IDS)
 
 
-def test_roll_pairs_follow_each_model():
-    for name in ("ver2_edu", "ver3"):
-        assert safety.roll_pairs_for(robot_model(name), list(range(1, 13))) == VER2_ROLL_PAIRS
+def test_roll_pairs_follow_the_model():
+    assert safety.roll_pairs_for(robot_model("ver3"), list(range(1, 13))) == ROLL_PAIRS
 
 
 def test_name_maps_per_model():
     assert robonex_can.joint_names_by_id("ver3")[20] == "left_wrist_roll_joint"
-    assert robonex_can.joint_names_by_id("ver2_edu")[20] == "l_wrist_yaw_joint"
     assert robonex_can.motor_ids_by_name("ver3")["neck_pitch_joint"] == 27
     assert robonex_can.actuator_names_by_id("ver3")[1] == "left_hip_yaw"
-    assert robonex_can.actuator_names_by_id("ver2_edu")[1] == robonex_can.MOTOR_ACTUATORS[1]
+    assert not hasattr(robonex_can, "MOTOR_ACTUATORS")
+    with pytest.raises(ValueError, match="unknown robot model 'ver2_edu'"):
+        robonex_can.joint_names_by_id("ver2_edu")
 
 
 def test_held_lines_use_the_run_model_names(ptr):

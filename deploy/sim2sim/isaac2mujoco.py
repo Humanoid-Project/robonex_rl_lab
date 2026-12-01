@@ -88,8 +88,6 @@ def quaternion_to_rpy(quaternion):
 
 
 FOOT_BODIES = {
-    "ver2": ("l_foot", "r_foot"),
-    "ver2_edu": ("l_foot", "r_foot"),
     "ver3": ("left_ankle_pitch_link", "right_ankle_pitch_link"),
 }
 

@@ -11,24 +11,24 @@ import slider_sender
 from test_foot_roll_moves import IdealMotor
 from test_policy_to_real_timing import FakeClock
 
-VARIANT = "ver2_edu"
+VARIANT = "ver3"
 IDS = [1, 2]
-NAMES = {1: "l_hip_yaw", 2: "l_hip_pitch"}
+NAMES = {1: "left_hip_yaw", 2: "left_hip_pitch"}
 LIMITS = {mid: (-1.0, 1.0) for mid in IDS}
 
 
 def test_target_packet_round_trip():
-    payload = slider_link.encode_targets(VARIANT, "abc", 7, {"l_hip_yaw": 0.25})
-    assert slider_link.decode_targets(payload, VARIANT) == ("abc", 7, {"l_hip_yaw": 0.25})
+    payload = slider_link.encode_targets(VARIANT, "abc", 7, {"left_hip_yaw": 0.25})
+    assert slider_link.decode_targets(payload, VARIANT) == ("abc", 7, {"left_hip_yaw": 0.25})
 
 
 @pytest.mark.parametrize("payload, message", [
     (b"\xff", "not a JSON packet"),
     (b'{"protocol": 1, "kind": "status"}', "not a slider target packet"),
     (slider_link.encode_targets("ver2_pro", "a", 1, {}), "does not match this robot"),
-    (b'{"protocol":1,"kind":"targets","variant":"ver2_edu","session":"a","seq":1,"targets":{"x":NaN}}', "not a finite number"),
-    (b'{"protocol":1,"kind":"targets","variant":"ver2_edu","session":"a","seq":1,"targets":{"x":true}}', "not a finite number"),
-    (b'{"protocol":1,"kind":"targets","variant":"ver2_edu","seq":1,"targets":{}}', "missing session"),
+    (b'{"protocol":1,"kind":"targets","variant":"ver3","session":"a","seq":1,"targets":{"x":NaN}}', "not a finite number"),
+    (b'{"protocol":1,"kind":"targets","variant":"ver3","session":"a","seq":1,"targets":{"x":true}}', "not a finite number"),
+    (b'{"protocol":1,"kind":"targets","variant":"ver3","seq":1,"targets":{}}', "missing session"),
 ])
 def test_target_packet_rejects(payload, message):
     with pytest.raises(ValueError, match=message):
@@ -60,17 +60,17 @@ def test_udp_loopback_targets_and_status():
     rx.start()
     tx = slider_link.TargetSender("127.0.0.1", VARIANT, port=rx.sock.getsockname()[1])
     try:
-        tx.send({"l_hip_yaw": 0.1})
+        tx.send({"left_hip_yaw": 0.1})
         deadline = time.monotonic() + 2.0
         while box.latest()[1] is None and time.monotonic() < deadline:
             time.sleep(0.01)
-        assert box.latest()[0] == {"l_hip_yaw": 0.1}
-        rx.send_status("syncing", "note", [[1, "j", "l_hip_yaw", 0.0, 0.0, 0.0, 30.0]], {"l_hip_yaw": 0.2})
+        assert box.latest()[0] == {"left_hip_yaw": 0.1}
+        rx.send_status("syncing", "note", [[1, "j", "left_hip_yaw", 0.0, 0.0, 0.0, 30.0]], {"left_hip_yaw": 0.2})
         status = None
         while status is None and time.monotonic() < deadline:
             status = tx.poll_status()
             time.sleep(0.01)
-        assert status["state"] == "syncing" and status["sync"] == {"l_hip_yaw": 0.2}
+        assert status["state"] == "syncing" and status["sync"] == {"left_hip_yaw": 0.2}
         rx.set_idle("stopped", "why")
         status = None
         while (status is None or status["state"] != "stopped") and time.monotonic() < deadline:
@@ -129,7 +129,7 @@ def fresh(targets):
 
 
 def test_track_arms_on_matching_targets_and_follows(monkeypatch, capsys):
-    script = lambda now, start: ({"l_hip_yaw": 0.0 if now < 1.0 else 0.2, "l_hip_pitch": 0.0}, start + now, "s", False)
+    script = lambda now, start: ({"left_hip_yaw": 0.0 if now < 1.0 else 0.2, "left_hip_pitch": 0.0}, start + now, "s", False)
     states, commands, _, _ = run_track(monkeypatch, script, 8.0)
     assert states[0][1] == "tracking"
     assert commands[1] == pytest.approx(0.2, abs=1e-9)
@@ -138,10 +138,10 @@ def test_track_arms_on_matching_targets_and_follows(monkeypatch, capsys):
 def test_track_holds_forever_on_link_loss_and_resyncs(monkeypatch, capsys):
     def script(now, start):
         if now < 1.0:
-            return {"l_hip_yaw": 0.0 if now < 0.2 else 0.3, "l_hip_pitch": 0.0}, start + now, "s", False
+            return {"left_hip_yaw": 0.0 if now < 0.2 else 0.3, "left_hip_pitch": 0.0}, start + now, "s", False
         if now < 3600.0:
-            return {"l_hip_yaw": 0.3, "l_hip_pitch": 0.0}, start + 1.0, "s", False
-        return {"l_hip_yaw": 0.6, "l_hip_pitch": 0.0}, start + now, "s2", False
+            return {"left_hip_yaw": 0.3, "left_hip_pitch": 0.0}, start + 1.0, "s", False
+        return {"left_hip_yaw": 0.6, "left_hip_pitch": 0.0}, start + now, "s2", False
 
     states, commands, motors, box = run_track(monkeypatch, script, 3602.0)
     by_state = {}
@@ -153,7 +153,7 @@ def test_track_holds_forever_on_link_loss_and_resyncs(monkeypatch, capsys):
     assert max(held) - min(held) < 1e-12
     assert max(by_state["syncing"]) >= 3600.0
     hold_sync = [values for t, values in box.syncs if values is not None]
-    assert hold_sync and hold_sync[-1]["l_hip_yaw"] == pytest.approx(held[0])
+    assert hold_sync and hold_sync[-1]["left_hip_yaw"] == pytest.approx(held[0])
     assert commands[1] == pytest.approx(held[0], abs=1e-9)
     assert all(state != "tracking" for t, state, _ in states if t > 1.6)
 
@@ -163,14 +163,14 @@ def test_track_resumes_after_sender_syncs(monkeypatch, capsys):
 
     def script(now, start):
         if now < 1.0:
-            return {"l_hip_yaw": 0.0, "l_hip_pitch": 0.0}, start + now, "s", False
+            return {"left_hip_yaw": 0.0, "left_hip_pitch": 0.0}, start + now, "s", False
         if now < 5.0:
-            return {"l_hip_yaw": 0.0, "l_hip_pitch": 0.0}, start + 1.0, "s", False
+            return {"left_hip_yaw": 0.0, "left_hip_pitch": 0.0}, start + 1.0, "s", False
         if now < 5.5:
-            return {"l_hip_yaw": 0.5, "l_hip_pitch": 0.5}, start + now, "s2", False
+            return {"left_hip_yaw": 0.5, "left_hip_pitch": 0.5}, start + now, "s2", False
         if now < 6.0:
             return dict(synced), start + now, "s2", False
-        return {"l_hip_yaw": 0.1, "l_hip_pitch": 0.0}, start + now, "s2", False
+        return {"left_hip_yaw": 0.1, "left_hip_pitch": 0.0}, start + now, "s2", False
 
     original = ScriptedBox.set_sync
 
@@ -193,7 +193,7 @@ def test_track_hardware_fault_still_stops(monkeypatch, capsys):
     clock = FakeClock()
 
     def script(now, start):
-        return {"l_hip_yaw": 0.0, "l_hip_pitch": 0.0}, start + now, "s", False
+        return {"left_hip_yaw": 0.0, "left_hip_pitch": 0.0}, start + now, "s", False
 
     monkeypatch.setattr(mujoco_to_real, "time", clock)
     motors = {mid: IdealMotor(mid, 0.0, clock, []) for mid in IDS}

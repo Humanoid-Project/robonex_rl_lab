@@ -1,6 +1,5 @@
 import builtins
 import sys
-from dataclasses import replace
 
 import can
 import numpy as np
@@ -9,9 +8,6 @@ import pytest
 import bench
 import robonex_can
 import safety
-from robot_defs.robot import robot_model
-from robot_defs.contract import PolicyContract
-from robot_defs.robot import action_normalization
 from robonex_sdk_py.robstride.protocol import COMM_STOP, parse_arbitration_id
 from test_policy_to_real_recording import run_full_deploy
 from test_policy_to_real_timing import make_contract, modules
@@ -19,42 +15,17 @@ from test_policy_to_real_timing import make_contract, modules
 AUX_IDS = list(range(16, 28))
 
 
-def make_ver3_contract():
-    base = make_contract()
-    model = robot_model("ver3")
-    order = list(model.policy_joint_order)
-    offsets, scales, clips = action_normalization(model="ver3")
-    roll = model.foot_roll
-    data = {name: getattr(base, name) for name in (
-        "schema_version", "policy_file", "policy_sha256", "description_sha256", "common_sha256", "training_sha256",
-        "observation_terms", "runner_action_clip", "observation_size", "action_size", "policy_hz",
-        "description_commit", "common_commit", "training_commit")}
-    data.update({
-        "task": "RoboNex-Walking-V3-v0",
-        "description_model": "ver3/mujoco/robot/full/scene.xml",
-        "joint_order": order,
-        "action_offsets": [offsets[name] for name in order],
-        "action_scales": [scales[name] for name in order],
-        "target_clips": [list(clips[name]) for name in order],
-        "robot_model": "ver3",
-        "foot_roll_limit": roll.limit,
-        "foot_roll_coeffs": list(roll.coeffs),
-        "foot_roll_pairs": [list(pair) for pair in roll.pairs],
-    })
-    data["observation_terms"] = list(data["observation_terms"])
-    return PolicyContract.from_dict(data)
-
-
 def test_held_sets_per_model(modules):
     _, ptr = modules
     assert ptr.held_motor_ids("ver3") == AUX_IDS
-    assert ptr.held_motor_ids("ver2_edu") == [27]
-    assert ptr.always_holds("ver3") and not ptr.always_holds("ver2_edu")
+    with pytest.raises(ValueError, match="unknown robot model 'ver2_edu'"):
+        ptr.held_motor_ids("ver2_edu")
+    assert not hasattr(ptr, "always_holds") and not hasattr(ptr, "HOLD_MOTORS")
 
 
 def test_ver3_run_is_refused_before_can_while_17_and_22_are_blocked(modules, monkeypatch, tmp_path):
     _, ptr = modules
-    run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=make_ver3_contract())
+    run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=make_contract(), lift_rs10p_block=False)
     assert run.error is not None
     text = str(run.error)
     assert "17 left shoulder roll (RS10P)" in text and "22 right shoulder roll (RS10P)" in text
@@ -62,18 +33,9 @@ def test_ver3_run_is_refused_before_can_while_17_and_22_are_blocked(modules, mon
     assert run.opened == [] and run.control_log == []
 
 
-def test_ver3_with_zero_head_is_refused(modules, monkeypatch, tmp_path):
-    _, ptr = modules
-    monkeypatch.setattr(ptr, "SETTINGS", replace(ptr.SETTINGS, hold_head=True))
-    run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=make_ver3_contract())
-    assert run.error is not None and "run without --zero-head" in str(run.error)
-    assert run.opened == []
-
-
 def test_ver3_with_the_block_lifted_holds_all_twelve_at_zero_after_the_legs(modules, monkeypatch, tmp_path):
     _, ptr = modules
-    monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
-    contract = make_ver3_contract()
+    contract = make_contract()
     run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=contract)
     assert run.error is None
     legs = [mid for _, mid in ptr.joint_row_order(contract)]
@@ -100,8 +62,7 @@ def test_ver3_with_the_block_lifted_holds_all_twelve_at_zero_after_the_legs(modu
 
 def test_ver3_without_placeholder_consent_is_refused(modules, monkeypatch, tmp_path):
     _, ptr = modules
-    monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
-    run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=make_ver3_contract(), allow_placeholder_limits=False)
+    run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=make_contract(), allow_placeholder_limits=False)
     assert run.error is not None and "placeholder limits" in str(run.error) and run.opened == []
 
 

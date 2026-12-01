@@ -12,7 +12,6 @@ import functools
 import io
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -32,7 +31,6 @@ for _sub in ("sim2sim", "sim2real"):
 from isaac2real import FreshFeedback, FreshResult
 
 POLICY_TO_REAL = DEPLOY / "sim2real" / "isaac2real.py"
-OFF_PATH_BASELINE = "HEAD"  # the committed version, without the --fresh-feedback wiring
 CHANNELS = {"fake_left": (1, 2, 3), "fake_right": (7, 8, 9)}
 RUNNING = 2 << 14  # mode bits of a running motor
 
@@ -364,31 +362,6 @@ def quiet_loop(harness, module, contract, csv_path):
     return commands, observations, data, out.getvalue(), error
 
 
-def case_flag_off_is_identical(harness, tmp):
-    """Flag off: same frames, same observations, same CSV bytes, same printout as the baseline."""
-    source = subprocess.run(
-        ["git", "-C", str(DEPLOY), "show", f"{OFF_PATH_BASELINE}:scripts/policy_test/policy_to_real.py"],
-        check=True, capture_output=True, text=True,
-    ).stdout
-    base_path = tmp / "baseline" / "scripts" / "policy_test" / "policy_to_real_before_fresh.py"
-    base_path.parent.mkdir(parents=True)
-    base_path.write_text(source)
-    contract = harness.make_contract()
-    csv_path = tmp / "out" / "loop.csv"
-    csv_path.parent.mkdir()
-    runs = [
-        quiet_loop(harness, harness.load_module(name, path), contract, csv_path)
-        for name, path in (("policy_to_real_before_fresh", base_path), ("policy_to_real_fresh_off", POLICY_TO_REAL))
-    ]
-    (old_commands, old_obs, old_csv, old_text, old_error), (commands, obs, csv_bytes, text, error) = runs
-    assert old_error is None and error is None
-    assert len(commands) == len(old_commands) >= 40 * 12
-    assert harness.command_bytes(commands) == harness.command_bytes(old_commands)
-    assert [o.tobytes() for o in obs] == [o.tobytes() for o in old_obs]
-    assert csv_bytes == old_csv and len(csv_bytes.splitlines()) == len(obs) + 1
-    assert text == old_text and "Policy control is active" in text
-
-
 class ScriptedFresh:
     """Stands in for FreshFeedback inside policy_loop."""
 
@@ -496,14 +469,30 @@ def case_flag_on_deploy(harness, tmp):
     assert run.error is None
     rows = harness.read_csv(run.path)
     assert seen_at["install_commands"] == 0                      # before approach_pose
-    assert seen_at["close_stopped"] == [False] * len(run.motors)  # before the stop frames
+    assert seen_at["close_stopped"] == [False] * 12  # before the stop frames
     assert len(run.control_log) > seen_at["close_commands"]       # and before the damping frames
     assert all(motor.stopped for motor in run.motors.values())
     assert len(rows) >= 40 and all(row["fresh_wait_ms"] == "1.5" for row in rows)
     assert recording.load_meta(run.path)["end"]["fresh_feedback"] == {"ticks": len(rows)}
 
 
-WIRING_CASES = (case_flag_off_is_identical, case_flag_on_loop, case_flag_on_deploy)
+WIRING_CASES = (case_flag_on_loop, case_flag_on_deploy)
+
+
+try:
+    import pytest
+except ImportError:
+    pytest = None
+
+if pytest is not None:
+    @pytest.mark.parametrize("selectable", [False, True])
+    @pytest.mark.parametrize("case", MODULE_CASES, ids=lambda case: case.__name__)
+    def test_module_case(case, selectable):
+        case(selectable)
+
+    @pytest.mark.parametrize("case", WIRING_CASES, ids=lambda case: case.__name__)
+    def test_wiring_case(case, tmp_path):
+        case(load_harness(), tmp_path)
 
 
 if __name__ == "__main__":

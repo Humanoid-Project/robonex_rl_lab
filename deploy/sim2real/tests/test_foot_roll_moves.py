@@ -8,17 +8,17 @@ from robonex_can import motor_ids_by_name
 from robot_defs.robot import ROBOT_MODELS
 from test_policy_to_real_timing import POLICY_TO_REAL, FakeClock, FakeJoints, FakeMotor, load_module
 
-PROFILE = ROBOT_MODELS["ver2_edu"]
+PROFILE = ROBOT_MODELS["ver3"]
 ROLL = PROFILE.foot_roll
 LIMITS = PROFILE.joint_limits_by_id()
 STOPS = PROFILE.stop_limits_by_id()
-PAIRS = [(motor_ids_by_name("ver2_edu")[u], motor_ids_by_name("ver2_edu")[l], float(s)) for u, l, s in ROLL.pairs]
+PAIRS = [(motor_ids_by_name("ver3")[u], motor_ids_by_name("ver3")[l], float(s)) for u, l, s in ROLL.pairs]
 ANKLE_IDS = [mid for upper, lower, _ in PAIRS for mid in (upper, lower)]
 WIDE_ANKLE_LIMITS = {
-    motor_ids_by_name("ver2_edu")[name]: (math.radians(lower), math.radians(upper))
+    motor_ids_by_name("ver3")[name]: (math.radians(lower), math.radians(upper))
     for name, (lower, upper) in {
-        "l_ankle_upper_joint": (-16.0, 50.0), "l_ankle_lower_joint": (-50.0, 30.0),
-        "r_ankle_upper_joint": (-50.0, 16.0), "r_ankle_lower_joint": (-30.0, 50.0),
+        "left_ankle_upper_joint": (-16.0, 50.0), "left_ankle_lower_joint": (-50.0, 30.0),
+        "right_ankle_upper_joint": (-50.0, 16.0), "right_ankle_lower_joint": (-30.0, 50.0),
     }.items()
 }
 

@@ -1,7 +1,6 @@
 import csv
 import importlib.util
 import math
-import subprocess
 import os
 import sys
 from pathlib import Path
@@ -11,21 +10,18 @@ import numpy as np
 import pytest
 
 from test_policy_to_real_timing import (
-    DEPLOY,
     POLICY_TO_REAL,
     FakeClock,
     FakeImuDriver,
     FakeJoints,
     FakeMotor,
     FakeSession,
-    load_baseline,
     load_module,
     make_contract,
     read_csv,
 )
 from test_policy_to_real_recording import run_full_deploy, load_meta
 
-BASELINE_COMMIT = "0a5bf3d"
 DATA = Path(os.environ.get("HUMANOID_DATA", Path.home() / ".agents/departments/humanoid/data"))
 HW_DIR = DATA / "hardware/2026-10-11_hw"
 E_BC = DATA / "analysis/walking-delegates/2026-10-12_hwlog/E_work/bc.py"
@@ -34,35 +30,8 @@ TILT = math.radians(3.0)
 
 
 @pytest.fixture(scope="module")
-def pair(tmp_path_factory):
-    try:
-        source = subprocess.run(
-            ["git", "-C", str(DEPLOY), "show", f"{BASELINE_COMMIT}:scripts/policy_test/policy_to_real.py"],
-            check=True, capture_output=True, text=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
-        pytest.fail(f"baseline {BASELINE_COMMIT} not readable: {error}")
-    base_dir = tmp_path_factory.mktemp("baseline_bc") / "scripts" / "policy_test"
-    base_dir.mkdir(parents=True)
-    base_path = base_dir / "policy_to_real_baseline_bc.py"
-    base_path.write_text(source)
-    hold_dir = base_dir.parent / "sim_to_real"
-    hold_dir.mkdir()
-    hold_dir.joinpath("heading_hold.py").write_text(subprocess.run(
-        ["git", "-C", str(DEPLOY), "show", f"{BASELINE_COMMIT}:scripts/sim_to_real/heading_hold.py"],
-        check=True, capture_output=True, text=True,
-    ).stdout)
-    sys.path.insert(0, str(hold_dir))
-    try:
-        baseline = load_baseline("policy_to_real_baseline_bc", base_path)
-    finally:
-        sys.path.remove(str(hold_dir))
-    return baseline, load_module("policy_to_real_bc", POLICY_TO_REAL)
-
-
-@pytest.fixture(scope="module")
-def ptr(pair):
-    return pair[1]
+def ptr():
+    return load_module("policy_to_real_bc", POLICY_TO_REAL)
 
 
 class TiltedImuDriver(FakeImuDriver):
@@ -98,15 +67,15 @@ def run_loop(module, telemetry_path, duration=3.0, **extra):
 
         runner.observation = spy
         control_log = []
-        motor_ids = [motor_ids_by_name("ver2_edu")[name] for name in contract.joint_order]
-        starts = {motor_ids_by_name("ver2_edu")[name]: float(contract.action_offsets[i])
+        motor_ids = [motor_ids_by_name("ver3")[name] for name in contract.joint_order]
+        starts = {motor_ids_by_name("ver3")[name]: float(contract.action_offsets[i])
                   for i, name in enumerate(contract.joint_order)}
         motors = {mid: FakeMotor(mid, starts[mid], control_log, safety.MODE_RUNNING) for mid in motor_ids}
         imu = module.ImuSource(module.SETTINGS, [])
         imu.driver = TiltedImuDriver(clock)
         imu.status = "ready"
         commander = module.TargetCommander(motors, starts, module.SETTINGS)
-        limits = {mid: robot_model("ver2_edu").joint_limits_by_id()[mid] for mid in motor_ids}
+        limits = {mid: robot_model("ver3").joint_limits_by_id()[mid] for mid in motor_ids}
         thermal = module.ThermalLoad({mid: RATED_TORQUE[JOINT_BY_ID[mid].motor_model] for mid in motor_ids})
         args = SimpleNamespace(duration=duration, telemetry=telemetry_path, vx=0.2, vy=0.0, wz=0.1, keyboard=False,
                                **extra)
@@ -119,52 +88,9 @@ def run_loop(module, telemetry_path, duration=3.0, **extra):
     return control_log, session.observations, seen
 
 
-SEND_TIMING_COLUMNS = ("obs_ms", "tx_first_ms", "tx_last_ms")
-REMOVED_HEADING_COLUMNS = (
-    "heading_gyro_deg", "heading_quat_deg", "heading_target_deg", "heading_error_deg",
-    "heading_integral", "heading_wz", "heading_engaged", "policy_wz",
-)
-
-
-def read_rows(csv_path):
-    with csv_path.open(newline="") as stream:
-        return list(csv.reader(stream))
-
-
-def drop_columns(rows, names):
-    keep = [index for index, name in enumerate(rows[0]) if name not in names]
-    return [[row[index] for index in keep] for row in rows]
-
-
 def load_arrays(csv_path):
     with np.load(csv_path.with_name(csv_path.stem + "_arrays.npz")) as data:
         return {key: data[key] for key in data.files}
-
-
-def test_off_is_identical_to_baseline(pair, tmp_path, capsys):
-    baseline, new = pair
-    base_csv, off_csv = tmp_path / "base.csv", tmp_path / "off.csv"
-    base_commands, base_obs, base_seen = run_loop(baseline, base_csv)
-    off_commands, off_obs, off_seen = run_loop(new, off_csv, gravity_bc=False)
-    capsys.readouterr()
-    assert len(off_obs) == len(base_obs) >= 140
-    assert np.asarray(off_commands).tobytes() == np.asarray(base_commands).tobytes()
-    assert all(a.tobytes() == b.tobytes() for a, b in zip(base_obs, off_obs))
-    assert off_seen == base_seen
-    base_rows, off_rows = read_rows(base_csv), read_rows(off_csv)
-    assert not set(SEND_TIMING_COLUMNS) & set(base_rows[0])
-    assert set(REMOVED_HEADING_COLUMNS) <= set(base_rows[0])
-    assert not set(REMOVED_HEADING_COLUMNS) & set(off_rows[0])
-    assert drop_columns(off_rows, SEND_TIMING_COLUMNS) == drop_columns(base_rows, REMOVED_HEADING_COLUMNS)
-    base_arrays, off_arrays = load_arrays(base_csv), load_arrays(off_csv)
-    assert sorted(base_arrays) == sorted(off_arrays)
-    assert all(base_arrays[k].tobytes() == off_arrays[k].tobytes() for k in base_arrays)
-    for module, name in ((baseline, "base_read.csv"), (new, "off_read.csv")):
-        recorder = module.ReadRecorder(tmp_path / name, make_contract())
-        recorder.record(5.0, np.arange(235, dtype=np.float32) / 100.0, (0.0, 0.0, -1.0), (0.1, 0.2, 0.3), 0.0,
-                        np.zeros(12, dtype=np.float32), [], timing=(4.2, 20.0, 20.0, 1, 20.1))
-        recorder.close()
-    assert (tmp_path / "off_read.csv").read_bytes() == (tmp_path / "base_read.csv").read_bytes()
 
 
 def test_on_feeds_corrected_gravity_and_keeps_gyro(ptr, tmp_path, capsys):
@@ -215,7 +141,9 @@ def test_full_deploy_meta_flag(ptr, monkeypatch, tmp_path, capsys):
     run = run_full_deploy(ptr, monkeypatch, tmp_path / "on")
     assert load_meta(run.path)["gravity_bc"] == ptr.GravityBC.config()
     rows = read_csv(run.path)
-    assert list(rows[0])[-len(ptr.GRAVITY_BC_COLUMNS) - 1:-1] == list(ptr.GRAVITY_BC_COLUMNS)
+    header = list(rows[0])
+    start = header.index(ptr.GRAVITY_BC_COLUMNS[0])
+    assert header[start:start + len(ptr.GRAVITY_BC_COLUMNS)] == list(ptr.GRAVITY_BC_COLUMNS)
     assert rows[-1]["gravity_bc_ready"] == "1"
 
 
@@ -225,7 +153,7 @@ class ReadJoints:
     def __init__(self, settings, notes):
         contract = make_contract()
         from robonex_can import motor_ids_by_name
-        self.positions = {motor_ids_by_name("ver2_edu")[name]: (float(contract.action_offsets[i]), 0.0)
+        self.positions = {motor_ids_by_name("ver3")[name]: (float(contract.action_offsets[i]), 0.0)
                           for i, name in enumerate(contract.joint_order)}
 
     def start(self):

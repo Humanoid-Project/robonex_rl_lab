@@ -12,6 +12,7 @@ from .robot import action_normalization, robot_model
 ACTION_CONTRACT_TOLERANCE_RAD = 1.0e-9
 SUPPORTED_SCHEMAS = (3,)
 CURRENT_SCHEMA = 3
+SUPPORTED_ROBOT_MODELS = ("ver3",)
 
 
 def parse_observation_terms(terms):
@@ -57,7 +58,7 @@ class PolicyContract:
     description_commit: str
     common_commit: str
     training_commit: str
-    robot_model: str = "ver2_edu"
+    robot_model: str = "ver3"
     foot_roll_limit: float = 0.0
     foot_roll_coeffs: tuple[float, ...] = ()
     foot_roll_pairs: tuple[tuple[str, str, float], ...] = ()
@@ -130,6 +131,11 @@ class PolicyContract:
         )
         if not all(math.isfinite(value) for value in numbers):
             raise ValueError("policy manifest contains a non-finite number (NaN or infinity)")
+        if self.robot_model not in SUPPORTED_ROBOT_MODELS:
+            raise ValueError(
+                f"policy manifest robot_model {self.robot_model} is not supported: deploy runs Ver.3 policies "
+                f"only (robot_model {', '.join(SUPPORTED_ROBOT_MODELS)}); Ver.2 support was removed"
+            )
         model = robot_model(self.robot_model)
         expected_roll = model.foot_roll
         actual_roll = (self.foot_roll_limit, tuple(self.foot_roll_coeffs), tuple(tuple(p) for p in self.foot_roll_pairs))

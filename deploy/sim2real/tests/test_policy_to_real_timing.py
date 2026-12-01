@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 
 DEPLOY = Path(__file__).resolve().parents[2]
-BASELINE_COMMIT = "7d6c9e0"
 POLICY_TO_REAL = DEPLOY / "sim2real" / "isaac2real.py"
 TIMING_REPORT = DEPLOY / "sim2real" / "tools" / "analysis" / "timing_report.py"
 
@@ -70,37 +69,9 @@ def load_module(name, path):
     return module
 
 
-def _removed_identity_check(*args, **kwargs):
-    raise AssertionError("the robot identity check was removed with robonex-sdk-python 3")
-
-
-def load_baseline(name, path):
-    import safety
-
-    added = not hasattr(safety, "require_robot_model")
-    if added:
-        safety.require_robot_model = _removed_identity_check
-    try:
-        return load_module(name, path)
-    finally:
-        if added:
-            del safety.require_robot_model
-
-
 @pytest.fixture(scope="module")
-def modules(tmp_path_factory):
-    try:
-        source = subprocess.run(
-            ["git", "-C", str(DEPLOY), "show", f"{BASELINE_COMMIT}:scripts/policy_test/policy_to_real.py"],
-            check=True, capture_output=True, text=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
-        pytest.fail(f"baseline {BASELINE_COMMIT} not readable: {error}")
-    base_dir = tmp_path_factory.mktemp("baseline") / "scripts" / "policy_test"
-    base_dir.mkdir(parents=True)
-    base_path = base_dir / "policy_to_real_baseline.py"
-    base_path.write_text(source)
-    return load_baseline("policy_to_real_baseline", base_path), load_module("policy_to_real_new", POLICY_TO_REAL)
+def modules():
+    return None, load_module("policy_to_real_new", POLICY_TO_REAL)
 
 
 def make_contract():
@@ -108,23 +79,19 @@ def make_contract():
     from robot_defs.contract import PolicyContract
     from robot_defs.robot import action_normalization
 
-    roll = robot_model("ver2_edu").foot_roll
-    joint_order = list(robot_model("ver2_edu").policy_joint_order)
-    offsets, scales, clips = action_normalization(model="ver2_edu")
+    roll = robot_model("ver3").foot_roll
+    joint_order = list(robot_model("ver3").policy_joint_order)
+    offsets, scales, clips = action_normalization(model="ver3")
     return PolicyContract.from_dict({
         "schema_version": 3,
-        "task": "RoboNex-Walking-V2-Edu-v0",
+        "task": "RoboNex-Walking-V3-v0",
         "policy_file": "policy.onnx",
         "policy_sha256": "0" * 64,
         "description_sha256": "0" * 64,
         "common_sha256": "0" * 64,
         "training_sha256": "0" * 64,
-        "description_model": "ver2/mujoco/robot/edu/scene.xml",
-        "joint_order": [
-            "l_hip_yaw_joint", "r_hip_yaw_joint", "l_hip_pitch_joint", "r_hip_pitch_joint",
-            "l_hip_roll_joint", "r_hip_roll_joint", "l_knee_pitch_joint", "r_knee_pitch_joint",
-            "l_ankle_lower_joint", "l_ankle_upper_joint", "r_ankle_lower_joint", "r_ankle_upper_joint",
-        ],
+        "description_model": "robots/ver3_description/mjcf/scene_full.xml",
+        "joint_order": joint_order,
         "observation_terms": [
             "joint_pos_rel:12x5", "joint_vel_rel:12x5", "imu_ang_vel:3x5", "projected_gravity:3x5",
             "velocity_commands:3x5", "gait_phase:2x5", "last_action:12x5",
@@ -139,7 +106,7 @@ def make_contract():
         "description_commit": "0" * 40,
         "common_commit": "0" * 40,
         "training_commit": "0" * 40,
-        "robot_model": "ver2_edu",
+        "robot_model": "ver3",
         "foot_roll_limit": 0.0 if roll is None else roll.limit,
         "foot_roll_coeffs": [] if roll is None else list(roll.coeffs),
         "foot_roll_pairs": [] if roll is None else [list(p) for p in roll.pairs],
@@ -263,8 +230,8 @@ def run_loop(module, contract, telemetry_path, duration=3.0):
         runner = module.PolicyRunner(Path("policy.onnx"), contract)
         session = FakeSession.instances[-1]
         control_log = []
-        motor_ids = [motor_ids_by_name("ver2_edu")[name] for name in contract.joint_order]
-        starts = {motor_ids_by_name("ver2_edu")[name]: float(contract.action_offsets[i])
+        motor_ids = [motor_ids_by_name("ver3")[name] for name in contract.joint_order]
+        starts = {motor_ids_by_name("ver3")[name]: float(contract.action_offsets[i])
                   for i, name in enumerate(contract.joint_order)}
         motors = {mid: FakeMotor(mid, starts[mid], control_log, safety.MODE_RUNNING) for mid in motor_ids}
         joints = FakeJoints(motors, clock)
@@ -272,7 +239,7 @@ def run_loop(module, contract, telemetry_path, duration=3.0):
         imu.driver = FakeImuDriver(clock)
         imu.status = "ready"
         commander = module.TargetCommander(motors, starts, module.SETTINGS)
-        limits = {mid: robot_model("ver2_edu").joint_limits_by_id()[mid] for mid in motor_ids}
+        limits = {mid: robot_model("ver3").joint_limits_by_id()[mid] for mid in motor_ids}
         thermal = module.ThermalLoad({mid: RATED_TORQUE[JOINT_BY_ID[mid].motor_model] for mid in motor_ids})
         args = SimpleNamespace(
             duration=duration, telemetry=telemetry_path, vx=0.2, vy=0.0, wz=0.1, keyboard=False,
@@ -295,74 +262,44 @@ def read_csv(path):
         return list(csv.DictReader(handle))
 
 
-@pytest.mark.parametrize("with_telemetry", [False, True])
-def test_policy_loop_commands_and_observations_unchanged(modules, tmp_path, capsys, with_telemetry):
-    baseline, new = modules
+def test_policy_loop_warms_up_once_and_records_the_timing_columns(modules, tmp_path, capsys):
+    _, new = modules
     contract = make_contract()
-    base_csv = tmp_path / "base.csv" if with_telemetry else None
-    new_csv = tmp_path / "new.csv" if with_telemetry else None
-    base_commands, base_obs = run_loop(baseline, contract, base_csv)
-    base_warmups = FakeSession.instances[-1].warmups
-    new_commands, new_obs = run_loop(new, contract, new_csv)
-    new_warmups = FakeSession.instances[-1].warmups
+    csv_path = tmp_path / "new.csv"
+    commands, observations = run_loop(new, contract, csv_path)
+    warmups = FakeSession.instances[-1].warmups
     capsys.readouterr()
-
-    assert base_warmups == []
-    assert len(new_warmups) == 1
-    assert new_warmups[0].dtype == np.float32 and new_warmups[0].shape == (contract.observation_size,)
-    assert not new_warmups[0].any()
-
-    steps = len(new_obs)
-    assert steps >= 150 and len(base_obs) == steps
-    assert len(base_commands) == len(new_commands) == steps * 12
-    assert command_bytes(base_commands) == command_bytes(new_commands)
-    for a, b in zip(base_obs, new_obs):
-        assert a.dtype == b.dtype and a.shape == b.shape
-        assert a.tobytes() == b.tobytes()
-    assert any(abs(pos) > 1e-3 for _, pos, *_ in new_commands)
-
-    if with_telemetry:
-        base_rows, new_rows = read_csv(base_csv), read_csv(new_csv)
-        assert len(base_rows) == len(new_rows) == steps
-        joint_extras = [f"{name.replace('_joint', '')}.{field}" for name in contract.joint_order
-                        for field in new.JOINT_EXTRA_FIELDS]
-        added = list(new.TIMING_COLUMNS) + list(new.STEP_EXTRA_COLUMNS) + joint_extras
-        assert list(new_rows[0]) == list(base_rows[0])[:-1] + added + ["stop_reason"]
-        for old_row, new_row in zip(base_rows, new_rows):
-            assert {k: new_row[k] for k in old_row} == old_row
-        base_lines, new_lines = base_csv.read_bytes().splitlines(), new_csv.read_bytes().splitlines()
-        assert len(base_lines) == len(new_lines) == steps + 1
-        for old_line, new_line in zip(base_lines, new_lines):
-            old_prefix, old_stop = old_line.rsplit(b",", 1)
-            new_prefix, *added_cells, new_stop = new_line.rsplit(b",", len(added) + 1)
-            assert len(added_cells) == len(added)
-            assert (old_prefix, old_stop) == (new_prefix, new_stop)
-        ages = [float(r["imu_host_age_ms"]) for r in new_rows]
-        assert ages == pytest.approx([6.3] * steps, abs=1e-6)
-        assert all(float(r["tick_period_ms"]) == pytest.approx(20.0, abs=1e-6) for r in new_rows[1:])
-        assert all(r["imu_seq_gap"] == "1" for r in new_rows[1:])
-        assert all(float(r["imu_host_dt_ms"]) == pytest.approx(20.0, abs=1e-6) for r in new_rows[1:])
-        assert new_rows[0]["tick_period_ms"] == new_rows[0]["imu_seq_gap"] == ""
-        header = list(new_rows[0])
-        assert header[-1] == "stop_reason"
-        assert header[: len(base_rows[0]) - 1] == list(base_rows[0])[:-1]
+    assert len(warmups) == 1
+    assert warmups[0].dtype == np.float32 and warmups[0].shape == (contract.observation_size,)
+    assert not warmups[0].any()
+    steps = len(observations)
+    assert steps >= 150 and len(commands) == steps * 12
+    assert any(abs(pos) > 1e-3 for _, pos, *_ in commands)
+    rows = read_csv(csv_path)
+    assert len(rows) == steps
+    joint_extras = [f"{name.replace('_joint', '')}.{field}" for name in contract.joint_order
+                    for field in new.JOINT_EXTRA_FIELDS]
+    added = list(new.TIMING_COLUMNS) + list(new.STEP_EXTRA_COLUMNS) + joint_extras
+    assert list(rows[0])[-len(added) - 1:] == added + ["stop_reason"]
+    ages = [float(r["imu_host_age_ms"]) for r in rows]
+    assert ages == pytest.approx([6.3] * steps, abs=1e-6)
+    assert all(float(r["tick_period_ms"]) == pytest.approx(20.0, abs=1e-6) for r in rows[1:])
+    assert all(r["imu_seq_gap"] == "1" for r in rows[1:])
+    assert all(float(r["imu_host_dt_ms"]) == pytest.approx(20.0, abs=1e-6) for r in rows[1:])
+    assert rows[0]["tick_period_ms"] == rows[0]["imu_seq_gap"] == ""
 
 
-def test_imu_read_and_stale_check_unchanged(modules):
-    baseline, new = modules
-    results = []
-    for module in (baseline, new):
-        clock = FakeClock()
-        imu = module.ImuSource(module.SETTINGS, [])
-        imu.driver = FakeImuDriver(clock, stall_after=1000.5)
-        out = []
-        for _ in range(60):
-            values = imu.read(clock.now)
-            out.append((values, imu.failure_reason(values[2])))
-            clock.sleep(0.02)
-        results.append(out)
-    assert results[0] == results[1]
-    assert any(reason for _, reason in results[1])
+def test_imu_read_flags_a_stalled_driver(modules):
+    _, new = modules
+    clock = FakeClock()
+    imu = new.ImuSource(new.SETTINGS, [])
+    imu.driver = FakeImuDriver(clock, stall_after=1000.5)
+    reasons = []
+    for _ in range(60):
+        values = imu.read(clock.now)
+        reasons.append(imu.failure_reason(values[2]))
+        clock.sleep(0.02)
+    assert not reasons[0] and any(reasons)
 
 
 def test_timing_probe_values(modules):
@@ -384,25 +321,19 @@ def test_timing_probe_values(modules):
 
 
 def test_read_recorder_appends_timing_columns(modules, tmp_path):
-    baseline, new = modules
+    _, new = modules
     contract = make_contract()
-    paths = []
-    for module, name in ((baseline, "base.csv"), (new, "new.csv")):
-        recorder = module.ReadRecorder(tmp_path / name, contract)
-        observation = np.arange(235, dtype=np.float32) / 100.0
-        kwargs = {"timing": (4.2, 20.0, 20.0, 1, 20.1)} if module is new else {}
-        recorder.record(5.0, observation, (0.0, 0.0, -1.0), (0.1, 0.2, 0.3), 0.0,
-                        np.zeros(12, dtype=np.float32), [], **kwargs)
-        recorder.close()
-        paths.append(tmp_path / name)
-    base_rows, new_rows = read_csv(paths[0]), read_csv(paths[1])
-    assert list(new_rows[0])[: len(base_rows[0])] == list(base_rows[0])
+    recorder = new.ReadRecorder(tmp_path / "new.csv", contract)
+    observation = np.arange(235, dtype=np.float32) / 100.0
+    recorder.record(5.0, observation, (0.0, 0.0, -1.0), (0.1, 0.2, 0.3), 0.0,
+                    np.zeros(12, dtype=np.float32), [], timing=(4.2, 20.0, 20.0, 1, 20.1))
+    recorder.close()
+    rows = read_csv(tmp_path / "new.csv")
     joint_extras = [f"{name.replace('_joint', '')}.{field}" for name in contract.joint_order
                     for field in new.READ_JOINT_EXTRA_FIELDS]
-    assert list(new_rows[0])[len(base_rows[0]):] == (
-        list(new.TIMING_COLUMNS) + joint_extras + list(new.IMU_EXTRA_COLUMNS))
-    assert {k: new_rows[0][k] for k in base_rows[0]} == base_rows[0]
-    assert new_rows[0]["imu_host_age_ms"] == "4.2" and new_rows[0]["imu_seq_gap"] == "1"
+    added = list(new.TIMING_COLUMNS) + joint_extras + list(new.IMU_EXTRA_COLUMNS)
+    assert list(rows[0])[-len(added):] == added
+    assert rows[0]["imu_host_age_ms"] == "4.2" and rows[0]["imu_seq_gap"] == "1"
 
 
 @pytest.fixture(scope="module")
@@ -537,6 +468,9 @@ def run_deploy_until_enable(module, monkeypatch, driver_class, telemetry):
         events.append("enable")
         raise ReachedEnable()
 
+    import robonex_can
+
+    monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
     monkeypatch.setattr(module, "verify_common_source", lambda contract: None)
     monkeypatch.setattr(module, "check_foreign_traffic", lambda ids, interface, allow=False: [])
     monkeypatch.setattr(module, "open_hardware", lambda ids, interface, host_id: ({}, {}, {}))
@@ -550,7 +484,7 @@ def run_deploy_until_enable(module, monkeypatch, driver_class, telemetry):
     monkeypatch.setattr(module.ImuSource, "start", start)
     monkeypatch.setattr(module.ImuSource, "stop", lambda self: None)
     args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, keyboard=False,
-                           duration=1.0, telemetry=telemetry)
+                           duration=1.0, telemetry=telemetry, allow_placeholder_limits=True)
     try:
         monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", make_contract().robot_model, raising=False)
         module.run_deploy(Path("policy.onnx"), make_contract(), args)
@@ -600,7 +534,7 @@ def test_timing_report_stop_only_csv(modules, timing_report, tmp_path, capsys):
 
     motors = {}
     for name in contract.joint_order:
-        motor_id = motor_ids_by_name("ver2_edu")[name]
+        motor_id = motor_ids_by_name("ver3")[name]
         motors[motor_id] = FakeMotor(motor_id, 0.0, [], safety.MODE_RUNNING)
     path = tmp_path / "stop_only_live_telemetry.csv"
     recorder = new.TelemetryRecorder(path, contract, motors)
@@ -674,7 +608,7 @@ def test_joint_table_shows_command_error_torque_and_temperature(modules):
     order = ptr.joint_row_order(contract)
     positions = np.zeros(12)
     velocities = np.zeros(12)
-    knee_index = next(i for i, (name, _) in enumerate(order) if name == "l_knee_pitch_joint")
+    knee_index = next(i for i, (name, _) in enumerate(order) if name == "left_knee_pitch_joint")
     knee_id = order[knee_index][1]
     positions[knee_index] = math.radians(-20.0)
     commands = {motor_id: 0.0 for _, motor_id in order}
@@ -684,18 +618,18 @@ def test_joint_table_shows_command_error_torque_and_temperature(modules):
     motors[knee_id] = SimpleNamespace(spec=SimpleNamespace(t_max=60.0), last_torque=-12.0, last_temp=41.5)
     lines = ptr.format_joint_table(contract, positions, velocities, commands, motors)
     assert "torque" in lines[0] and "temp" in lines[0] and "raw" not in lines[0]
-    row = next(line for line in lines[2:] if "l_knee_pitch" in line)
+    row = next(line for line in lines[2:] if "left_knee_pitch" in line)
     assert "-20.00d" in row and "-18.50d" in row and "-1.50d" in row
     assert "-12.00 ( 20%)" in row and "41.5C" in row
     preview = ptr.format_joint_table(contract, positions, velocities, None)
-    row = next(line for line in preview[2:] if "l_knee_pitch" in line)
+    row = next(line for line in preview[2:] if "left_knee_pitch" in line)
     assert row.count("--") == 4
 
 
-def test_head_is_held_at_zero_with_its_own_gains(modules):
+def test_arms_and_neck_are_held_at_zero_with_their_own_gains(modules):
     ptr = modules[1]
-    held = ptr.held_motor_ids("ver2_edu")
-    assert held == [27]
+    held = ptr.held_motor_ids("ver3")
+    assert held == list(range(16, 28))
     kp, kd = ptr.resolve_gains(1.0, 1.5)
     assert (kp[27], kd[27]) == (20.0, 1.0)
     assert kp[5] == 60.0 and kp[2] == 100.0
@@ -705,13 +639,15 @@ def test_head_is_held_at_zero_with_its_own_gains(modules):
     assert len(lines) == 1 and "neck_pitch_joint" in lines[0] and "+1.50d" in lines[0] and "(held)" in lines[0]
 
 
-def test_zero_head_flag(modules, tmp_path):
+def test_zero_head_flag_is_gone(modules, tmp_path, capsys):
     ptr = modules[1]
     policy = tmp_path / "policy.onnx"
     policy.write_bytes(b"")
-    assert ptr.parse_args(["--policy", str(policy), "--zero-head"]).zero_head is True
-    assert ptr.parse_args(["--policy", str(policy)]).zero_head is False
-    assert ptr.Settings().hold_head is False
+    with pytest.raises(SystemExit) as info:
+        ptr.parse_args(["--policy", str(policy), "--zero-head"])
+    assert info.value.code == 2 and "unrecognized arguments: --zero-head" in capsys.readouterr().err
+    assert not hasattr(ptr.parse_args(["--policy", str(policy)]), "zero_head")
+    assert not hasattr(ptr.Settings(), "hold_head")
 
 
 def test_gyro_bias_guard(modules):

@@ -60,9 +60,12 @@ class RichImuDriver(FakeImuDriver):
 
 
 def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_overrides=None, real_roll_pairs=False,
-                    recheck_overrides=None, allow_placeholder_limits=True, contract=None):
+                    recheck_overrides=None, allow_placeholder_limits=True, contract=None, lift_rs10p_block=True):
+    import robonex_can
     import safety
 
+    if lift_rs10p_block:
+        monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
     contract = contract or make_contract()
     clock = FakeClock()
     monkeypatch.setattr(module, "time", clock)
@@ -71,8 +74,7 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
     control_log = []
     motor_ids = [mid for _, mid in module.joint_row_order(contract)]
     offsets = {mid: float(contract.action_offsets[i]) for i, mid in enumerate(motor_ids)}
-    holds = module.SETTINGS.hold_head or module.always_holds(contract.robot_model)
-    held_ids = module.held_motor_ids(contract.robot_model) if holds else []
+    held_ids = module.held_motor_ids(contract.robot_model)
     starts = {mid: offsets[mid] + 0.05 for mid in motor_ids}
     starts.update({mid: 0.05 for mid in held_ids})
     starts.update(start_overrides or {})
@@ -188,7 +190,7 @@ def test_full_deploy_stops_on_the_stop_limits(modules, monkeypatch, tmp_path, ca
     assert run.error is None
     profile = robot_model(run.contract.robot_model)
     stops, commands = profile.stop_limits_by_id(), profile.joint_limits_by_id()
-    leg_ids = [motor_ids_by_name("ver2_edu")[name] for name in run.contract.joint_order]
+    leg_ids = [motor_ids_by_name("ver3")[name] for name in run.contract.joint_order]
     for phase in ("preflight", "enable", "approach", "policy_loop"):
         assert {mid: run.limits[phase][mid] for mid in leg_ids} == {mid: stops[mid] for mid in leg_ids}
     assert {mid: run.limits["approach_command"][mid] for mid in leg_ids} == {mid: commands[mid] for mid in leg_ids}
@@ -202,10 +204,10 @@ def test_full_deploy_refuses_an_ankle_start_between_the_command_and_stop_limits(
     from robot_defs.robot import robot_model
 
     _, new = modules
-    profile = robot_model("ver2_edu")
+    profile = robot_model("ver3")
     stops, commands = profile.stop_limits_by_id(), profile.joint_limits_by_id()
-    upper = motor_ids_by_name("ver2_edu")["l_ankle_upper_joint"]
-    lower = motor_ids_by_name("ver2_edu")["l_ankle_lower_joint"]
+    upper = motor_ids_by_name("ver3")["left_ankle_upper_joint"]
+    lower = motor_ids_by_name("ver3")["left_ankle_lower_joint"]
     start = {upper: math.radians(30.0), lower: math.radians(-3.0)}
     assert commands[upper][1] < start[upper] < stops[upper][1]
     assert abs(foot_roll(start[upper], start[lower], profile.foot_roll.coeffs)) < profile.foot_roll.limit
@@ -449,13 +451,10 @@ def test_step_arrays_capacity(modules, tmp_path, monkeypatch):
 
 
 def test_full_deploy_holds_the_neck_at_zero_and_brakes_it(modules, monkeypatch, tmp_path):
-    from dataclasses import replace
     _, policy_module = modules
-    monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=True))
     run = run_full_deploy(policy_module, monkeypatch, tmp_path)
     assert run.error is None
-    assert 27 in run.opened[0] and 26 not in run.opened[0]
-    assert not [frame for frame in run.control_log if frame[0] == 26]
+    assert 26 in run.opened[0] and 27 in run.opened[0]
     head = [frame for frame in run.control_log if frame[0] == 27]
     held = [frame for frame in head if frame[3] > 0.0]
     assert held and held[0][1] == pytest.approx(0.05, abs=1e-3)
@@ -466,39 +465,11 @@ def test_full_deploy_holds_the_neck_at_zero_and_brakes_it(modules, monkeypatch, 
 
 
 def test_neck_hold_uses_the_common_limit_of_id_27(modules, monkeypatch, tmp_path):
-    from dataclasses import replace
     from robonex_sdk_py.robot.joints import MOTOR_LIMITS_BY_ID
     _, policy_module = modules
-    monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=True))
     run = run_full_deploy(policy_module, monkeypatch, tmp_path)
     assert run.error is None
     assert run.limits["preflight"][27] == tuple(MOTOR_LIMITS_BY_ID[27])
-
-
-def test_head_hold_without_placeholder_consent_is_refused_before_can(modules, monkeypatch, tmp_path):
-    from dataclasses import replace
-    _, policy_module = modules
-    monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=True))
-    run = run_full_deploy(policy_module, monkeypatch, tmp_path, allow_placeholder_limits=False)
-    assert run.error is not None
-    assert "motor IDs 27 have placeholder limits" in str(run.error) and "--allow-placeholder-limits" in str(run.error)
-    assert run.opened == [] and run.control_log == []
-
-
-def test_legs_only_run_needs_no_placeholder_consent(modules, monkeypatch, tmp_path):
-    _, policy_module = modules
-    run = run_full_deploy(policy_module, monkeypatch, tmp_path, allow_placeholder_limits=False)
-    assert run.error is None and run.opened and all(mid <= 12 for mid in run.opened[0])
-
-
-def test_no_head_hold_leaves_the_neck_closed(modules, monkeypatch, tmp_path):
-    _, policy_module = modules
-    from dataclasses import replace
-    monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=False))
-    run = run_full_deploy(policy_module, monkeypatch, tmp_path)
-    assert run.error is None
-    assert 26 not in run.opened[0] and 27 not in run.opened[0]
-    assert not [frame for frame in run.control_log if frame[0] in (26, 27)]
 
 
 def test_send_timing_columns_follow_the_loop(modules, monkeypatch, tmp_path, capsys):

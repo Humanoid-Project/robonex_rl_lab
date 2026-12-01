@@ -29,7 +29,7 @@ def test_common_is_2_8_0():
     assert common.__version__ == "2.8.0"
 
 
-@pytest.mark.parametrize("name", ["ver3", "ver2_edu"])
+@pytest.mark.parametrize("name", ["ver3"])
 def test_robot_model_values_equal_common(name):
     ours, theirs = defs.robot_model(name), common_models.robot_model(name)
     assert ours.names_by_id == theirs.names_by_id
@@ -72,11 +72,6 @@ def test_ver3_hardware_values_equal_common():
     assert RATED_TORQUE == common_motors.RATED_TORQUE
     assert (imu.DEFAULT_IMU_PORT, imu.DEFAULT_IMU_BAUDRATE, imu.MOUNT_ROLL_DEG) == (
         common_imu.DEFAULT_IMU_PORT, common_imu.DEFAULT_IMU_BAUDRATE, common_imu.MOUNT_ROLL_DEG)
-
-
-def test_deploy_ver2_actuator_names_equal_common():
-    assert robonex_can.MOTOR_ACTUATORS == {
-        joint.motor_id: joint.model_name.removesuffix("_joint") for joint in common_joints.ALL_MOTORS}
 
 
 def test_deploy_safety_guards_equal_common():
@@ -127,8 +122,11 @@ def test_every_manifest_loads_exactly_as_with_common():
         pytest.skip("no policies/ folder with manifests")
     accepted = 0
     for path in manifests:
-        ours, theirs = _load(defs_contract.PolicyContract, path), _load(common_policy.PolicyContract, path)
-        assert ours == theirs, path.parent.name
+        ours = _load(defs_contract.PolicyContract, path)
+        if json.loads(path.read_text()).get("robot_model") != "ver3":
+            assert ours == (None, "ValueError"), path.parent.name
+            continue
+        assert ours == _load(common_policy.PolicyContract, path), path.parent.name
         accepted += ours[0] is not None
     assert accepted > 0
 

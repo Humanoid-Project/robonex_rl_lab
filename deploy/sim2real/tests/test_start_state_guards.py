@@ -1,5 +1,4 @@
 import math
-from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +10,7 @@ from test_policy_to_real_timing import make_contract, modules
 
 DEG = math.pi / 180.0
 CONTRACT = make_contract()
-LEG_IDS = [motor_ids_by_name("ver2_edu")[name] for name in CONTRACT.joint_order]
+LEG_IDS = [motor_ids_by_name("ver3")[name] for name in CONTRACT.joint_order]
 
 
 def preflight_position(name):
@@ -106,7 +105,7 @@ def test_enable_refuses_a_held_motor_outside_its_hold_window():
     motors, _, error = gate({26: 18.7 * DEG}, hold_targets={26: 0.0}, hold_window=10.0 * DEG)
     assert isinstance(error, RuntimeError)
     assert "ID 26 type-0x02 position at enable +18.70 deg is +18.70 deg from its hold pose" in str(error)
-    assert "move it by hand to its hold pose" in str(error) and "--zero-head" in str(error)
+    assert "move it by hand to its hold pose" in str(error) and "--zero-head" not in str(error)
     assert motors[26].controls == []
     _, _, starts = gate({26: 3.0 * DEG}, hold_targets={26: 0.0}, hold_window=10.0 * DEG)
     assert set(starts) == {26}
@@ -117,7 +116,7 @@ def test_enable_refuses_a_held_motor_outside_its_hold_window():
 def test_hold_start_blocks_window(capsys):
     blocks = safety.hold_start_blocks({26: 18.7 * DEG}, {26: 0.0}, 10.0 * DEG)
     assert len(blocks) == 1 and blocks[0].startswith("ID 26 start +18.70 deg")
-    assert "move it by hand to its hold pose" in blocks[0] and "--zero-head" in blocks[0]
+    assert "move it by hand to its hold pose" in blocks[0] and "--zero-head" not in blocks[0]
     assert "BLOCK" in capsys.readouterr().out
     assert safety.hold_start_blocks({26: 3.0 * DEG}, {26: 0.0}, 10.0 * DEG) == []
     assert safety.hold_start_blocks({26: -3.0 * DEG}, {26: 0.0}, 10.0 * DEG) == []
@@ -132,12 +131,11 @@ def _held(module):
 
 def test_deploy_refuses_a_held_motor_at_18p7_deg_in_the_preflight(modules, monkeypatch, tmp_path, capsys):
     _, new = modules
-    monkeypatch.setattr(new, "SETTINGS", replace(new.SETTINGS, hold_head=True))
     held = _held(new)
     run = run_full_deploy(new, monkeypatch, tmp_path, start_overrides={held: 18.7 * DEG})
     out = capsys.readouterr().out
     assert run.error is not None and "Preflight safety check failed" in str(run.error)
-    assert f"ID {held} start +18.70 deg" in str(run.error) and "--zero-head" in str(run.error)
+    assert f"ID {held} start +18.70 deg" in str(run.error) and "--zero-head" not in str(run.error)
     assert "confirm" not in run.events and "enable" not in run.events
     assert "BLOCK" in out
 
@@ -145,19 +143,17 @@ def test_deploy_refuses_a_held_motor_at_18p7_deg_in_the_preflight(modules, monke
 def test_deploy_passes_a_held_motor_at_3_deg_and_gives_enable_the_hold_window(modules, monkeypatch, tmp_path,
                                                                               capsys):
     _, new = modules
-    monkeypatch.setattr(new, "SETTINGS", replace(new.SETTINGS, hold_head=True))
     held = _held(new)
     run = run_full_deploy(new, monkeypatch, tmp_path, start_overrides={held: 3.0 * DEG})
     capsys.readouterr()
     assert run.error is None
     kwargs = run.limits["enable_kwargs"]
-    assert kwargs["hold_targets"] == {held: 0.0}
+    assert kwargs["hold_targets"] == {mid: 0.0 for mid in range(16, 28)}
     assert kwargs["hold_window"] == pytest.approx(10.0 * DEG)
 
 
 def test_deploy_refuses_a_held_motor_moved_after_the_preflight(modules, monkeypatch, tmp_path, capsys):
     _, new = modules
-    monkeypatch.setattr(new, "SETTINGS", replace(new.SETTINGS, hold_head=True))
     held = _held(new)
     run = run_full_deploy(new, monkeypatch, tmp_path, recheck_overrides={held: 18.7 * DEG})
     capsys.readouterr()
@@ -166,23 +162,14 @@ def test_deploy_refuses_a_held_motor_moved_after_the_preflight(modules, monkeypa
     assert run.events.index("confirm") < run.events.index("brake") and "enable" not in run.events
 
 
-def test_deploy_without_hold_has_no_hold_window(modules, monkeypatch, tmp_path, capsys):
-    _, new = modules
-    monkeypatch.setattr(new, "SETTINGS", replace(new.SETTINGS, hold_head=False))
-    run = run_full_deploy(new, monkeypatch, tmp_path, start_overrides={})
-    capsys.readouterr()
-    assert run.error is None
-    assert run.limits["enable_kwargs"]["hold_targets"] == {}
-
-
 def test_deploy_recheck_refuses_an_ankle_moved_after_the_preflight(modules, monkeypatch, tmp_path, capsys):
     from robot_defs.robot import robot_model
 
     _, new = modules
-    profile = robot_model("ver2_edu")
+    profile = robot_model("ver3")
     stops, commands = profile.stop_limits_by_id(), profile.joint_limits_by_id()
-    upper = motor_ids_by_name("ver2_edu")["l_ankle_upper_joint"]
-    lower = motor_ids_by_name("ver2_edu")["l_ankle_lower_joint"]
+    upper = motor_ids_by_name("ver3")["left_ankle_upper_joint"]
+    lower = motor_ids_by_name("ver3")["left_ankle_lower_joint"]
     moved = {upper: math.radians(30.0), lower: math.radians(-3.0)}
     assert commands[upper][1] < moved[upper] < stops[upper][1]
     run = run_full_deploy(new, monkeypatch, tmp_path, real_roll_pairs=True, recheck_overrides=moved)
@@ -192,7 +179,7 @@ def test_deploy_recheck_refuses_an_ankle_moved_after_the_preflight(modules, monk
     assert "Start re-check after the confirmation (fresh mechPos" in out
     assert "confirm" in run.events and "enable" not in run.events
     end = load_meta(run.path)["end"]
-    expected = math.degrees(safety.wrap_to_pi(moved[upper] - preflight_position("l_ankle_upper_joint")))
+    expected = math.degrees(safety.wrap_to_pi(moved[upper] - preflight_position("left_ankle_upper_joint")))
     assert end["start_recheck"]["minus_preflight_deg"][str(upper)] == pytest.approx(expected)
     assert "enable_minus_recheck_deg" not in end["start_recheck"]
 
@@ -202,10 +189,10 @@ def test_deploy_recheck_refuses_a_foot_roll_outside_the_band(modules, monkeypatc
     from robot_defs.robot import robot_model
 
     _, new = modules
-    profile = robot_model("ver2_edu")
+    profile = robot_model("ver3")
     commands = profile.joint_limits_by_id()
-    upper = motor_ids_by_name("ver2_edu")["l_ankle_upper_joint"]
-    lower = motor_ids_by_name("ver2_edu")["l_ankle_lower_joint"]
+    upper = motor_ids_by_name("ver3")["left_ankle_upper_joint"]
+    lower = motor_ids_by_name("ver3")["left_ankle_lower_joint"]
     sign = next(s for u, l, s in safety.roll_pairs_for(profile, LEG_IDS) if u == upper)
     moved = None
     for a in range(-40, 41):
@@ -228,19 +215,19 @@ def test_deploy_recheck_refuses_a_foot_roll_outside_the_band(modules, monkeypatc
 
 def test_deploy_gives_enable_the_fresh_read_and_records_the_deltas(modules, monkeypatch, tmp_path, capsys):
     _, new = modules
-    hip = motor_ids_by_name("ver2_edu")["l_hip_pitch_joint"]
-    preflight = preflight_position("l_hip_pitch_joint")
+    hip = motor_ids_by_name("ver3")["left_hip_pitch_joint"]
+    preflight = preflight_position("left_hip_pitch_joint")
     run = run_full_deploy(new, monkeypatch, tmp_path, recheck_overrides={hip: preflight + 2.0 * DEG})
     capsys.readouterr()
     assert run.error is None
     kwargs = run.limits["enable_kwargs"]
     assert kwargs["max_deviation"] == pytest.approx(5.0 * DEG)
     assert kwargs["reference"][hip] == pytest.approx(preflight + 2.0 * DEG)
-    assert set(kwargs["reference"]) == set(LEG_IDS)
+    assert set(kwargs["reference"]) == set(LEG_IDS) | set(range(16, 28))
     assert run.events.index("confirm") < run.events.index("enable")
     recheck = load_meta(run.path)["end"]["start_recheck"]
     assert recheck["mech_pos_rad"][str(hip)] == pytest.approx(preflight + 2.0 * DEG)
     assert recheck["minus_preflight_deg"][str(hip)] == pytest.approx(2.0)
     assert recheck["enable_minus_recheck_deg"][str(hip)] == pytest.approx(-2.0)
     others = [v for k, v in recheck["minus_preflight_deg"].items() if k != str(hip)]
-    assert len(others) == len(LEG_IDS) - 1 and all(v == pytest.approx(0.0) for v in others)
+    assert len(others) == len(LEG_IDS) + 12 - 1 and all(v == pytest.approx(0.0) for v in others)

@@ -207,15 +207,11 @@ def test_full_deploy_summary_has_lag_fraction(module, monkeypatch, tmp_path, cap
     assert all(fractions[key] <= slew["limited_fraction_by_motor"][key] for key in fractions)
 
 
-def test_zero_head_help_names_the_neck_motor_id(module, capsys):
-    from robonex_sdk_py.robot.joints import ALL_MOTORS
-
-    neck = next(spec.motor_id for spec in ALL_MOTORS if spec.hardware_name == "neck_pitch")
-    assert neck == 27
+def test_help_has_no_zero_head_flag(module, capsys):
     with pytest.raises(SystemExit):
         module.parse_args(["--help"])
     text = " ".join(capsys.readouterr().out.split())
-    assert f"neck motor (ID {neck})" in text and "ID 13" not in text
+    assert "--zero-head" not in text and "Ver.2" not in text
 
 
 def test_settings_have_no_unused_scalar_gains(module):

@@ -133,26 +133,18 @@ class TeeStream:
 
 CHANNEL_MOTOR_IDS = motor_ids_by_channel()
 HARDWARE_ROBOT_MODEL = "ver3"
-HOLD_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.hardware_name == "neck_pitch")
 AUX_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.motor_id not in JOINT_BY_ID)
-
-
-def always_holds(robot_model_name):
-    return bool(robot_model(robot_model_name).hold_joint_pos)
 
 
 def held_motor_ids(robot_model_name):
     model = robot_model(robot_model_name)
-    if model.hold_joint_pos:
-        held = sorted(model.hold_joint_pos_by_id())
-        expected = sorted(motor.motor_id for motor in AUX_MOTORS)
-        if held != expected:
-            raise RuntimeError(
-                f"{model.name} holds motor IDs {held}, but every arm and neck motor {expected} must be held"
-            )
-        return held
-    present = set(model.motor_ids)
-    return [spec.motor_id for spec in HOLD_MOTORS if spec.motor_id in present]
+    held = sorted(model.hold_joint_pos_by_id())
+    expected = sorted(motor.motor_id for motor in AUX_MOTORS)
+    if held != expected:
+        raise RuntimeError(
+            f"{model.name} holds motor IDs {held}, but every arm and neck motor {expected} must be held"
+        )
+    return held
 
 
 def resolve_gains(scale, ankle_scale=1.0):
@@ -186,7 +178,6 @@ class Settings:
     # value on the stand before running at 1.0.
     gain_scale: float = 1.0
     ankle_gain_scale: float = 1.0
-    hold_head: bool = False
 
     read_poll_timeout: float = 0.02
     read_print_hz: float = 10.0
@@ -2322,8 +2313,7 @@ def start_state_check(motors, hard_limits, command_limits, roll_pairs, roll, hol
     blocking += hold_start_blocks(measured, hold_targets, SETTINGS.hold_start_window_deg * DEG)
     if blocking and any(line.startswith(f"ID {motor_id} ") for line in blocking for motor_id in hold_targets):
         blocking.append(
-            f"held motor(s) {sorted(hold_targets)}: move them by hand to their hold pose before the start "
-            "(a ver2 run can instead drop --zero-head to leave the neck unpowered)"
+            f"held motor(s) {sorted(hold_targets)}: move them by hand to their hold pose before the start"
         )
     return measured, blocking
 
@@ -2355,12 +2345,7 @@ def run_deploy(policy_path, contract, args):
     command_limits = {motor_id: model_limits[motor_id] for motor_id in motor_ids}
     hard_limits = {motor_id: model_stops[motor_id] for motor_id in motor_ids}
     home_targets = {motor_id: float(contract.action_offsets[index]) for index, (_, motor_id) in enumerate(policy_rows)}
-    always = always_holds(contract.robot_model)
-    if always and SETTINGS.hold_head:
-        raise RuntimeError(
-            f"{contract.robot_model} always holds its arm and neck motors at their hold pose; run without --zero-head"
-        )
-    hold_ids = held_motor_ids(contract.robot_model) if SETTINGS.hold_head or always else []
+    hold_ids = held_motor_ids(contract.robot_model)
     hold_pose = model.hold_joint_pos_by_id()
     for motor_id in hold_ids:
         spec = MOTOR_BY_ID[motor_id]
@@ -2457,8 +2442,7 @@ def run_deploy(policy_path, contract, args):
             )
         print(f"  motor IDs   : {sorted(motor_ids)}")
         if hold_ids:
-            source = f"{contract.robot_model} hold pose" if always else "--zero-head"
-            print(f"  held        : {sorted(hold_ids)}  ({source}; frames sent after the leg frames)")
+            print(f"  held        : {sorted(hold_ids)}  ({contract.robot_model} hold pose; frames sent after the leg frames)")
         print(f"  tilt stop   : {SETTINGS.max_tilt_deg:g} deg from vertical")
         print("  The robot must hang on the stand or be held; this tool cannot catch a fall.")
         print("  Keep the emergency stop within reach.")
@@ -2852,18 +2836,6 @@ def parse_args(argv=None):
         help="Repeat each motor's last MIT frame at the start of every policy tick and wait up to 5 ms for the replies",
     )
     parser.add_argument(
-        "--zero-head",
-        action="store_true",
-        help=(
-            "Ver.2 only, so not usable with SDK 3 (Ver.2 policies are refused; ver3 always holds the neck). "
-            f"Also enable the neck motor (ID {', '.join(str(spec.motor_id) for spec in HOLD_MOTORS)}) "
-            "with fixed gains (kp 20, kd 1, not scaled by --gain-scale), move it "
-            "slowly to 0 rad with the legs and hold it there for the whole run (not a policy joint; the SDK's "
-            "neck pitch limit). ver3 policies always hold the arms and neck, so this flag is refused there. "
-            "Default: the neck is not opened and no frame is sent to it"
-        ),
-    )
-    parser.add_argument(
         "--allow-foreign-readers",
         action="store_true",
         help=(
@@ -2966,8 +2938,7 @@ def run(args):
 def main(argv=None):
     args = parse_args(argv)
     global SETTINGS, ENABLE_KP, ENABLE_KD
-    SETTINGS = replace(SETTINGS, gain_scale=args.gain_scale, ankle_gain_scale=args.ankle_gain_scale,
-                       hold_head=args.zero_head)
+    SETTINGS = replace(SETTINGS, gain_scale=args.gain_scale, ankle_gain_scale=args.ankle_gain_scale)
     if args.max_tilt_deg is not None:
         if not 5.0 <= args.max_tilt_deg <= 90.0:
             raise SystemExit("--max-tilt-deg must be between 5 and 90 degrees")

@@ -39,7 +39,7 @@ from robonex_sdk_py.safety.foot_roll import FOOT_ROLL_ITERATIONS, clip_foot_roll
 from robonex_sdk_py.ver3.robot import FOOT_ROLL_COEFFS, FOOT_ROLL_LIMIT_DEG, FOOT_ROLL_PAIR_IDS, STOP_LIMITS_DEG
 from robonex_sdk_py.ver3.robot import MOTOR_IDS
 
-from . import ver2, ver3
+from . import ver3
 
 DEFAULT_ACTION_MARGIN_RAD = 0.01
 RUNNER_ACTION_CLIP = 14.0
@@ -94,7 +94,7 @@ STOP_LIMITS_BY_ID = {
     motor_id: (math.radians(lower), math.radians(upper)) for motor_id, (lower, upper) in STOP_LIMITS_DEG.items()
 }
 FOOT_ROLL_LIMIT_RAD = math.radians(FOOT_ROLL_LIMIT_DEG)
-POLICY_MOTOR_ORDER = tuple(next(i for i, n in ver2.NAME_BY_ID.items() if n == name) for name in ver2.POLICY_JOINT_ORDER)
+POLICY_MOTOR_ORDER = tuple(next(i for i, n in ver3.NAME_BY_ID.items() if n == name) for name in ver3.POLICY_JOINT_ORDER)
 
 
 @dataclass(frozen=True)
@@ -156,19 +156,18 @@ def _model(name, names, hold=False):
     )
 
 
-VER2_EDU = _model("ver2_edu", ver2)
 VER3 = _model("ver3", ver3, hold=True)
-ROBOT_MODELS = {model.name: model for model in (VER2_EDU,)}
-VER3_MODELS = {model.name: model for model in (VER3,)}
+ROBOT_MODELS = {model.name: model for model in (VER3,)}
+VER3_MODELS = ROBOT_MODELS
 ACTION_POSES = {"lean25": dict(ver3.DEFAULT_JOINT_POS_LEAN25)}
-_ACTION_POSES_BY_MODEL = {"ver2_edu": {"lean25": dict(ver2.DEFAULT_JOINT_POS_LEAN25)}, "ver3": ACTION_POSES}
+_ACTION_POSES_BY_MODEL = {"ver3": ACTION_POSES}
 
 
 def robot_model(name):
-    model = ROBOT_MODELS.get(name) or VER3_MODELS.get(name)
+    model = ROBOT_MODELS.get(name)
     if model is None:
-        known = ", ".join(sorted({*ROBOT_MODELS, *VER3_MODELS}))
-        raise ValueError(f"unknown robot model {name!r}; known: {known}")
+        known = ", ".join(sorted(ROBOT_MODELS))
+        raise ValueError(f"unknown robot model {name!r}; known: {known} (deploy is Ver.3 only)")
     return model
 
 
@@ -282,8 +281,6 @@ def actuator_parameters(model="ver3"):
 
 CONTROL_GAINS_BY_JOINT = control_gains("ver3")
 ACTUATOR_PARAMETERS = actuator_parameters("ver3")
-VER2_CONTROL_GAINS_BY_JOINT = control_gains("ver2_edu")
-VER2_ACTUATOR_PARAMETERS = actuator_parameters("ver2_edu")
 
 
 @dataclass(frozen=True)
@@ -336,14 +333,11 @@ def _check(model):
             raise ValueError(f"robot model {model.name}: command limit of {name} is not inside its stop limit")
 
 
-for _model_entry in (VER2_EDU, VER3):
+for _model_entry in (VER3,):
     _check(_model_entry)
     for _pose in ACTION_POSES:
         _check(replace(_model_entry, name=f"{_model_entry.name}:{_pose}",
                        default_joint_pos=action_pose(_model_entry.name, _pose)))
-if {name: value for name, value in VER2_EDU.default_joint_pos.items()} != {
-        ver2.NAME_BY_ID[VER3.motor_id_for(name)]: value for name, value in VER3.default_joint_pos.items()}:
-    raise ValueError("ver2_edu and ver3 default poses differ by motor ID")
 if set(JOINT_BY_ID) != set(VER3.joint_limits_by_id()):
     raise ValueError("robot models do not cover the SDK's leg motors")
 
@@ -372,9 +366,6 @@ __all__ = [
     "RUNNER_ACTION_CLIP",
     "RobotModel",
     "VELOCITY_LIMIT",
-    "VER2_ACTUATOR_PARAMETERS",
-    "VER2_CONTROL_GAINS_BY_JOINT",
-    "VER2_EDU",
     "VER3",
     "VER3_MODELS",
     "action_limit_reach",

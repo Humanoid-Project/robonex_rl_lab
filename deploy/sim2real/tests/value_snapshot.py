@@ -1,7 +1,7 @@
 import json
 
 POSES = ("home", "lean25")
-MODELS = ("ver3", "ver2_edu")
+MODELS = ("ver3",)
 
 
 def _model(robot_model, action_normalization, control_gains, action_pose, name):

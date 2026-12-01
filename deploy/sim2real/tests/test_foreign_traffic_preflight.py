@@ -9,7 +9,7 @@ from robonex_can import motor_ids_by_name
 from test_policy_to_real_timing import make_contract, modules
 
 CONTRACT = make_contract()
-LEG_IDS = [motor_ids_by_name("ver2_edu")[name] for name in CONTRACT.joint_order]
+LEG_IDS = [motor_ids_by_name("ver3")[name] for name in CONTRACT.joint_order]
 
 
 def _fake_sysfs(root, channels, counts=(100, 200)):
@@ -98,6 +98,9 @@ def run_deploy_to_open(module, monkeypatch, root, sleep, allow=False):
         opened.append(list(ids))
         raise Opened()
 
+    import robonex_can
+
+    monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
     monkeypatch.setattr(module, "verify_common_source", lambda contract: None)
     monkeypatch.setattr(module, "check_foreign_traffic",
                         functools.partial(bench.check_foreign_traffic, sys_net=root, sleep=sleep))
@@ -106,7 +109,7 @@ def run_deploy_to_open(module, monkeypatch, root, sleep, allow=False):
     monkeypatch.setattr(module, "shutdown_report_lines", lambda report: [])
     monkeypatch.setattr(module.ImuSource, "stop", lambda self: None)
     args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, keyboard=False, duration=1.0, telemetry=None,
-                           allow_foreign_readers=allow)
+                           allow_foreign_readers=allow, allow_placeholder_limits=True)
     try:
         monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", make_contract().robot_model, raising=False)
         module.run_deploy(Path("policy.onnx"), make_contract(), args)
@@ -131,7 +134,7 @@ def test_deploy_still_counters_open_the_bus(modules, monkeypatch, tmp_path, caps
     _, new = modules
     root = _fake_sysfs(tmp_path, list(bench.bus_plan(LEG_IDS)))
     opened, error = run_deploy_to_open(new, monkeypatch, root, lambda s: None)
-    assert error is None and opened and sorted(opened[0]) == sorted(LEG_IDS)
+    assert error is None and opened and sorted(opened[0]) == sorted(LEG_IDS + list(range(16, 28)))
 
 
 def test_deploy_allow_foreign_readers_warns_and_opens(modules, monkeypatch, tmp_path, capsys):
