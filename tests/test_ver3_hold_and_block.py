@@ -180,7 +180,7 @@ def test_ver3_identity_bench_dry_run_on_the_ver3_fixed_scene(tmp_path, monkeypat
     assert mujoco_to_real.main(["--motor-id", "legs", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "Robot       : ver3" in out and "Leg limits  : ver3 profile" in out
-    assert "fixed.xml" in out
+    assert "scene_full.xml" in out or "scene_fixed.xml" in out
     assert "Would enable ID 1–12" in out
 
 

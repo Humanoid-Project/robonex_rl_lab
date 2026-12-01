@@ -125,3 +125,30 @@ def test_new_layout_without_legacy_file_and_clear_refusal(tmp_path):
     assert bridge.description_relative(old, candidates) == candidates[1]
     with pytest.raises(FileNotFoundError, match="no robots/legacy_paths.yaml there"):
         bridge.description_relative(tmp_path, "ver2/mujoco/robot/edu/scene.xml")
+
+
+def test_free_base_scene_is_welded_in_memory(tmp_path):
+    scene = tmp_path / "scene.xml"
+    scene.write_text("""
+<mujoco>
+  <compiler angle="radian"/>
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 0.05"/>
+    <body name="base_link" pos="0 0 0.9"><freejoint name="root"/><geom size="0.1" mass="2"/>
+      <body name="leg" pos="0 0 -0.3"><joint name="knee" type="hinge" range="-1 0"/><geom size="0.05" mass="1"/></body>
+    </body>
+  </worldbody>
+  <actuator><motor name="knee" joint="knee" ctrlrange="-60 60"/></actuator>
+  <keyframe><key name="home" qpos="0 0 0.9 1 0 0 0 -0.2"/></keyframe>
+</mujoco>
+""")
+    model, welded = bridge.load_fixed_base(scene)
+    assert welded == ["base_link"]
+    assert model.njnt == 1 and model.nkey == 0 and model.nq == 1
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    base = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "base_link")
+    assert data.xpos[base][2] == pytest.approx(bridge.FIXED_BASE_HEIGHT_M)
+    for _ in range(200):
+        mujoco.mj_step(model, data)
+    assert data.xpos[base][2] == pytest.approx(bridge.FIXED_BASE_HEIGHT_M)

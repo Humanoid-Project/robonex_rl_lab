@@ -6,6 +6,7 @@ from robonex_common.paths import DESCRIPTION_REPO_NAMES, resolve_repo
 
 LEGACY_PATHS_FILE = Path("robots") / "legacy_paths.yaml"
 MOTOR = "motor"
+FIXED_BASE_HEIGHT_M = 1.6
 POSITION = "position"
 
 
@@ -48,6 +49,20 @@ def description_file(relative_path, explicit=None, anchors=()):
     root = resolve_repo(DESCRIPTION_REPO_NAMES, env_var="ROBONEX_DESCRIPTION_ROOT", explicit=explicit,
                         anchors=anchors)
     return root / description_relative(root, relative_path)
+
+
+def load_fixed_base(path, height=FIXED_BASE_HEIGHT_M):
+    spec = mujoco.MjSpec.from_file(str(path))
+    welded = []
+    for body in spec.worldbody.bodies:
+        for joint in list(body.joints):
+            if joint.type == mujoco.mjtJoint.mjJNT_FREE:
+                spec.delete(joint)
+                body.pos = [body.pos[0], body.pos[1], height]
+                welded.append(body.name)
+    for key in list(spec.keys):
+        spec.delete(key)
+    return spec.compile(), welded
 
 
 def actuator_kind(model, actuator_id):

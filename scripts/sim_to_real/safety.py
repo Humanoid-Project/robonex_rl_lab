@@ -37,7 +37,7 @@ try:
     from bench import LEG_MOTOR_IDS, RETIRED_NOTE, RETIRED_ROBOT_MODELS, ROBOT_VARIANTS, attached_robot_model, identity_path
 except ModuleNotFoundError:
     from .bench import LEG_MOTOR_IDS, RETIRED_NOTE, RETIRED_ROBOT_MODELS, ROBOT_VARIANTS, attached_robot_model, identity_path
-from mujoco_bridge import as_position_servos, description_file, joint_range
+from mujoco_bridge import as_position_servos, description_file, joint_range, load_fixed_base
 from robonex_can import (
     FeedbackHub,
     JOINT_LIMITS_RAD,
@@ -158,8 +158,10 @@ LEG_PROFILE = {identity: robot_model(identity).leg_profile for identity in ROBOT
 
 
 FIXED_MODELS = {
-    "ver2": ("robots/ver2_description/mjcf/scene_edu_fixed.xml", "ver2/mujoco/robot/edu/scene_fixed.xml"),
-    "ver3": ("robots/ver3_description/mjcf/scene_full_fixed.xml", "ver3/mujoco/robot/full/scene_fixed.xml"),
+    "ver2": ("robots/ver2_description/mjcf/scene_edu.xml", "robots/ver2_description/mjcf/scene_edu_fixed.xml",
+             "ver2/mujoco/robot/edu/scene_fixed.xml"),
+    "ver3": ("robots/ver3_description/mjcf/scene_full.xml", "robots/ver3_description/mjcf/scene_full_fixed.xml",
+             "ver3/mujoco/robot/full/scene_fixed.xml"),
 }
 
 
@@ -288,9 +290,9 @@ def load_fixed_model(path, motor_ids, variant="ver2"):
             f"Fixed-base model not found: {path}\n"
             "Build it in robonex-description before running this tool."
         )
-    model = mujoco.MjModel.from_xml_path(str(path))
-    if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "root") >= 0:
-        raise RuntimeError(f"Model has a free root joint; use a fixed-base scene: {path}")
+    model, _ = load_fixed_base(path)
+    if any(int(kind) == int(mujoco.mjtJoint.mjJNT_FREE) for kind in model.jnt_type):
+        raise RuntimeError(f"Model still has a free joint after welding the base: {path}")
 
     names = actuator_names_by_id(variant)
     actuator_ids = {}
