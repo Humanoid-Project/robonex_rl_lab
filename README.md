@@ -4,6 +4,21 @@
 [![Isaac Lab](https://img.shields.io/badge/IsaacLab-2.3.2-silver)](https://isaac-sim.github.io/IsaacLab)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-yellow.svg)](https://polyformproject.org/licenses/noncommercial/1.0.0)
 
+## Overview
+
+This project provides reinforcement learning environments for RoboNex humanoid robots, built on top of
+[IsaacLab](https://github.com/isaac-sim/IsaacLab).
+
+Currently supports RoboNex **Ver.2** (12-DoF legs) and **Ver.3** (12-DoF legs, 5-DoF arms, 2-DoF neck).
+
+| Task | Robot | Description |
+| --- | --- | --- |
+| `RoboNex-Ver2-Locomotion-v0` | Ver.2 | Velocity tracking on flat ground |
+| `RoboNex-Ver3-Locomotion-v0` | Ver.3 | Velocity tracking on flat ground; arms and neck held by PD |
+| `RoboNex-Ver3-Locomotion-v1` | Ver.3 | Velocity tracking with a terrain curriculum (rough ground, slopes, steps); the policy also drives the 10 arm joints |
+
+<br>
+
 ## Setup
 ```bash
 # Example
