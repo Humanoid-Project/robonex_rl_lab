@@ -1,0 +1,16 @@
+# Agent settings
+.claude/
+
+# Python
+.venv*/
+__pycache__/
+
+# Compiled IMU binding
+*.so
+build/
+
+# Local hardware runs and policies
+results/
+policies/
+READ_CHECK.md
+etc/

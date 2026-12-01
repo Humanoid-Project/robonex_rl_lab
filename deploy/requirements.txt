@@ -1,0 +1,5 @@
+robonex-sdk-python[can] @ git+https://github.com/Humanoid-Project/robonex_sdk_python.git@v3.2.1
+mujoco==3.11.0
+numpy==2.2.6
+onnxruntime==1.23.2
+python-can>=4.0
