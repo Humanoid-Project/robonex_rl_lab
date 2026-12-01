@@ -2,10 +2,8 @@ import argparse
 import csv
 import json
 import math
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from xml.etree import ElementTree
@@ -19,28 +17,26 @@ try:
 except ImportError as error:
     raise SystemExit(f"Missing required package: {error}")
 
-from robonex_common.actuators import control_gains
-from robonex_common.models import robot_model
-from robonex_common.policy import (
+from robonex_sdk_py.robot.joints import MOTOR_BY_ID
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from robot_defs.contract import (
     PolicyContract,
+    common_source_sha256,
     mujoco_bundle_sha256,
-    python_source_sha256,
     sha256_file,
 )
-from robonex_common.runtime import (
+from robot_defs.paths import DESCRIPTION_REPO_NAMES, common_root, git_commit, resolve_repo
+from robot_defs.robot import control_gains, robot_model
+from robot_defs.runtime import (
     OBSERVATION_TERM_SIZES,
     ActionPipeline,
     ObservationHistory,
     assemble_observation,
     gait_phase_at,
 )
-
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
-import robonex_common
-from robonex_common.paths import DESCRIPTION_REPO_NAMES, description_model, git_commit, resolve_repo
 from sim_to_real.safety import AxisLimiter
-from robonex_common.joints import MOTOR_BY_ID
 from robonex_can import motor_ids_by_name
 from mujoco_bridge import PDBridge, description_relative, require_kind, servo_gains
 
@@ -152,7 +148,7 @@ class PolicyAdapter:
             require_kind(model, actuator_id)
             servo = servo_gains(model, actuator_id)
             if servo is not None and not np.allclose(servo, gains[name], rtol=0.0, atol=1.0e-9):
-                raise RuntimeError(f"{name}: MuJoCo position servo kp/kd {servo} differ from robonex-common {gains[name]}")
+                raise RuntimeError(f"{name}: MuJoCo position servo kp/kd {servo} differ from robot_defs {gains[name]}")
         self.bridge = PDBridge(model, driven_ids, [gains[n][0] for n in driven_names],
                                [gains[n][1] for n in driven_names])
         self.policy_slice = slice(0, len(self.joint_names))
@@ -886,24 +882,18 @@ def parse_args():
                 f"Note: robonex-description commit {actual_description_commit[:7]} differs from the manifest's "
                 f"{args.contract.description_commit[:7]}, but the MuJoCo model bundle is identical"
             )
-        common_root = resolve_repo("robonex-common", "ROBONEX_COMMON_ROOT")
-        actual_common_commit = git_commit(common_root)
-        with tempfile.TemporaryDirectory() as tmp:
-            shutil.copytree(
-                Path(robonex_common.__file__).parent,
-                Path(tmp, "src", "robonex_common"),
-                ignore=shutil.ignore_patterns("__pycache__"),
-            )
-            actual_common_sha256 = python_source_sha256(tmp, ("src/robonex_common",))
+        checkout = common_root(anchors=(ROOT,))
+        actual_common_commit = git_commit(checkout)
+        actual_common_sha256 = common_source_sha256(checkout)
         if actual_common_sha256 != args.contract.common_sha256:
             parser.error(
-                f"imported robonex-common source mismatch: manifest={args.contract.common_sha256}, "
-                f"imported={actual_common_sha256} ({Path(robonex_common.__file__).parent})"
+                f"robonex-common checkout source mismatch: manifest={args.contract.common_sha256}, "
+                f"checkout={actual_common_sha256} ({checkout})"
             )
         if actual_common_commit != args.contract.common_commit:
             print(
                 f"Note: robonex-common commit {actual_common_commit[:7]} differs from the manifest's "
-                f"{args.contract.common_commit[:7]}, but the imported source is identical"
+                f"{args.contract.common_commit[:7]}, but the checkout source is identical"
             )
         args.model = description_root / description_path
     except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as error:

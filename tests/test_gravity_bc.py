@@ -18,6 +18,7 @@ from test_policy_to_real_timing import (
     FakeJoints,
     FakeMotor,
     FakeSession,
+    load_baseline,
     load_module,
     make_contract,
     read_csv,
@@ -53,7 +54,7 @@ def pair(tmp_path_factory):
     ).stdout)
     sys.path.insert(0, str(hold_dir))
     try:
-        baseline = load_module("policy_to_real_baseline_bc", base_path)
+        baseline = load_baseline("policy_to_real_baseline_bc", base_path)
     finally:
         sys.path.remove(str(hold_dir))
     return baseline, load_module("policy_to_real_bc", POLICY_TO_REAL)
@@ -75,9 +76,10 @@ class TiltedImuDriver(FakeImuDriver):
 
 def run_loop(module, telemetry_path, duration=3.0, **extra):
     import safety
-    from robonex_common.joints import JOINT_BY_ID, JOINT_BY_MODEL_NAME
-    from robonex_common.models import robot_model
-    from robonex_common.motors import RATED_TORQUE
+    from robonex_sdk_py.robot.joints import JOINT_BY_ID
+    from robonex_can import motor_ids_by_name
+    from robot_defs.robot import robot_model
+    from robonex_sdk_py.robstride.specs import RATED_TORQUE
 
     contract = make_contract()
     clock = FakeClock()
@@ -96,8 +98,8 @@ def run_loop(module, telemetry_path, duration=3.0, **extra):
 
         runner.observation = spy
         control_log = []
-        motor_ids = [JOINT_BY_MODEL_NAME[name].motor_id for name in contract.joint_order]
-        starts = {JOINT_BY_MODEL_NAME[name].motor_id: float(contract.action_offsets[i])
+        motor_ids = [motor_ids_by_name("ver2_edu")[name] for name in contract.joint_order]
+        starts = {motor_ids_by_name("ver2_edu")[name]: float(contract.action_offsets[i])
                   for i, name in enumerate(contract.joint_order)}
         motors = {mid: FakeMotor(mid, starts[mid], control_log, safety.MODE_RUNNING) for mid in motor_ids}
         imu = module.ImuSource(module.SETTINGS, [])
@@ -222,8 +224,8 @@ class ReadJoints:
 
     def __init__(self, settings, notes):
         contract = make_contract()
-        from robonex_common.joints import JOINT_BY_MODEL_NAME
-        self.positions = {JOINT_BY_MODEL_NAME[name].motor_id: (float(contract.action_offsets[i]), 0.0)
+        from robonex_can import motor_ids_by_name
+        self.positions = {motor_ids_by_name("ver2_edu")[name]: (float(contract.action_offsets[i]), 0.0)
                           for i, name in enumerate(contract.joint_order)}
 
     def start(self):
@@ -399,8 +401,9 @@ def test_parse_args(ptr, tmp_path):
 
 def test_refused_for_a_policy_without_gravity_or_at_another_rate(ptr, monkeypatch, tmp_path, capsys):
     assert ptr.gravity_bc_reason(make_contract()) is None
-    no_gravity = SimpleNamespace(observation_terms=("joint_pos_rel:12x5", "imu_ang_vel:3x5"), policy_hz=50.0)
-    other_rate = SimpleNamespace(observation_terms=("projected_gravity:3x5",), policy_hz=100.0)
+    no_gravity = SimpleNamespace(observation_terms=("joint_pos_rel:12x5", "imu_ang_vel:3x5"), policy_hz=50.0,
+                                 robot_model="ver3")
+    other_rate = SimpleNamespace(observation_terms=("projected_gravity:3x5",), policy_hz=100.0, robot_model="ver3")
     assert "projected_gravity" in ptr.gravity_bc_reason(no_gravity)
     assert "100 Hz" in ptr.gravity_bc_reason(other_rate)
     called = []

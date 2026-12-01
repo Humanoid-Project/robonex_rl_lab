@@ -11,9 +11,10 @@ import mujoco_to_real
 import real_to_mujoco
 import robonex_can
 import safety
-from robonex_common.models import robot_model
-from robonex_common.policy import PolicyContract, action_normalization
-from robonex_common.protocol import COMM_STOP, parse_arbitration_id
+from robot_defs.robot import robot_model
+from robot_defs.contract import PolicyContract
+from robot_defs.robot import action_normalization
+from robonex_sdk_py.robstride.protocol import COMM_STOP, parse_arbitration_id
 from test_policy_to_real_recording import run_full_deploy
 from test_policy_to_real_timing import make_contract, modules
 
@@ -133,9 +134,6 @@ def test_real_to_mujoco_may_read_and_stop_the_rs10p_motors():
 
 @pytest.mark.parametrize("consent", [False, True])
 def test_mujoco_to_real_refuses_a_blocked_motor_before_can(consent, tmp_path, monkeypatch, capsys):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver2\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
     args = mujoco_to_real.parse_args(["--motor-id", "1", "17"] + (["--allow-placeholder-limits"] if consent else []))
     monkeypatch.setattr(mujoco_to_real, "parse_args", lambda argv=None: args)
 
@@ -149,31 +147,14 @@ def test_mujoco_to_real_refuses_a_blocked_motor_before_can(consent, tmp_path, mo
     assert "17 left shoulder roll (RS10P)" in capsys.readouterr().out
 
 
-def test_identity_accepts_ver3_and_refuses_crossed_models(tmp_path):
-    path = tmp_path / "robot_model"
-    path.write_text("ver3\n")
-    safety.require_robot_model("ver3", path)
-    with pytest.raises(RuntimeError, match="this run is for ver2_edu"):
-        safety.require_robot_model("ver2_edu", path)
-    path.write_text("ver2\n")
-    with pytest.raises(RuntimeError, match="this run is for ver3"):
-        safety.require_robot_model("ver3", path)
-
-
 def test_mujoco_to_real_dry_run_names_the_block_and_the_missing_consent(tmp_path, monkeypatch, capsys):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver2\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
     assert mujoco_to_real.main(["--motor-id", "1", "16", "17", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "A real run would stop before enabling" in out
     assert "17 left shoulder roll (RS10P)" in out and "pass --allow-placeholder-limits" in out
 
 
-def test_ver3_identity_bench_dry_run_on_the_ver3_fixed_scene(tmp_path, monkeypatch, capsys):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver3\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
+def test_ver3_bench_dry_run_on_the_ver3_fixed_scene(tmp_path, monkeypatch, capsys):
     assert bench.resolve_variant()[0] == "ver3"
     assert set(bench.VARIANT_IDS["ver3"]) == set(range(1, 13)) | set(AUX_IDS)
     assert bench.resolve_motor_ids(["left_elbow", "right_wrist_roll"], "ver3") == [19, 25]
@@ -200,7 +181,7 @@ def test_ver3_fixed_scene_maps_every_motor_to_its_ver3_actuator():
             safety.verify_model_limits(model, actuators, bench.VARIANT_IDS["ver3"], "ver3")
 
 
-@pytest.mark.parametrize("variant", ["ver2", "ver3"])
+@pytest.mark.parametrize("variant", ["ver3"])
 def test_bench_scene_sliders_are_joint_angles_even_on_a_torque_motor_scene(variant):
     import mujoco
     import mujoco_bridge

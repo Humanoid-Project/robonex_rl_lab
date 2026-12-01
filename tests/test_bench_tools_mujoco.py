@@ -12,20 +12,21 @@ import bench
 import mujoco_to_real
 import real_to_mujoco
 import safety
-from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
-from robonex_common.buses import bus_map
-from robonex_common.joints import ALL_MOTORS, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID, VARIANT_MOTOR_IDS
-from robonex_common.motors import MOTOR_SPECS
-from robonex_common.protocol import (
+from robonex_sdk_py.robot.buses import bus_map
+from robonex_sdk_py.robot.joints import ALL_MOTORS, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
+from robonex_sdk_py.robstride.specs import MOTOR_SPECS
+from robonex_sdk_py.robstride.protocol import (
     COMM_PARAMETER_READ,
     HOST_ID,
     MECHANICAL_POSITION_INDEX,
     build_arbitration_id,
     parse_arbitration_id,
 )
+from robot_defs.robot import CONTROL_GAINS_BY_ID, robot_model
 
-VARIANTS = ("ver2",)
-NOT_IN_SIM = {"ver2": list(range(16, 28))}
+VARIANTS = ("ver3",)
+VARIANT_MOTOR_IDS = bench.VARIANT_IDS
+NOT_IN_SIM = {"ver3": []}
 fmt = bench.format_ids
 
 
@@ -37,14 +38,6 @@ def default_bus_map(tmp_path, monkeypatch):
     bus_map.cache_clear()
     yield path
     bus_map.cache_clear()
-
-
-def _identity(tmp_path, monkeypatch, content):
-    path = tmp_path / "robot_model"
-    if content is not None:
-        path.write_text(content + "\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(path))
-    return path
 
 
 def _limit_text(mid):
@@ -67,7 +60,6 @@ def _rows(out, after):
 
 
 def _dry_run(tmp_path, monkeypatch, capsys, variant, selection):
-    _identity(tmp_path, monkeypatch, variant)
     argv = ["--dry-run"] + (["--motor-id", *selection] if selection else [])
     code = mujoco_to_real.main(argv)
     return code, capsys.readouterr()
@@ -79,7 +71,9 @@ def test_mjcf_actuators_match_expected_not_in_sim(variant):
     missing = [
         joint.motor_id for joint in ALL_MOTORS
         if joint.motor_id in VARIANT_MOTOR_IDS[variant]
-        and mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, joint.model_name.removesuffix("_joint")) < 0
+        and mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_ACTUATOR, robot_model(variant).names_by_id[joint.motor_id].removesuffix("_joint")
+        ) < 0
     ]
     assert missing == NOT_IN_SIM[variant]
 
@@ -91,9 +85,9 @@ def test_dry_run_all_banner(variant, tmp_path, monkeypatch, capsys):
     assert code == 0, out
     assert "KeyError" not in out + captured.err and "Traceback" not in captured.err
     ids = list(VARIANT_MOTOR_IDS[variant])
-    assert f"Robot       : {variant} (from {tmp_path / 'robot_model'})" in out
+    assert f"Robot       : {variant} (from robonex-sdk-python 3 (Ver.3 only))" in out
     assert f"Selected    : {fmt(ids)} ({len(ids)} motors)" in out
-    assert "Leg limits  : ver2_edu profile" in out
+    assert "Leg limits  : ver3 profile" in out
     assert f"Would enable ID {fmt(ids)} after the preflight zero check" in out
     missing = NOT_IN_SIM[variant]
     if missing:
@@ -103,7 +97,7 @@ def test_dry_run_all_banner(variant, tmp_path, monkeypatch, capsys):
         assert "Not in sim" not in out and "WARNING" not in out
     placeholders = _expected_placeholders(ids)
     if placeholders:
-        assert f"PLACEHOLDER : limits of ID {fmt(placeholders)} are not measured in robonex-common" in out
+        assert f"PLACEHOLDER : limits of ID {fmt(placeholders)} are not measured " in out
     else:
         assert "PLACEHOLDER" not in out
     rows = _rows(out, "Dry run:")
@@ -118,8 +112,8 @@ def test_dry_run_all_banner(variant, tmp_path, monkeypatch, capsys):
         assert ("PLACEHOLDER" in line) == (mid in placeholders)
 
 
-def test_dry_run_default_legs_edu(tmp_path, monkeypatch, capsys):
-    code, captured = _dry_run(tmp_path, monkeypatch, capsys, "ver2_edu", None)
+def test_dry_run_default_legs_ver3(tmp_path, monkeypatch, capsys):
+    code, captured = _dry_run(tmp_path, monkeypatch, capsys, "ver3", None)
     out = captured.out
     assert code == 0
     assert "Selected    : 1–12 (12 motors)" in out
@@ -128,8 +122,8 @@ def test_dry_run_default_legs_edu(tmp_path, monkeypatch, capsys):
     assert sorted(_rows(out, "Dry run:")) == list(range(1, 13))
 
 
-def test_dry_run_head_name_and_hex_edu(tmp_path, monkeypatch, capsys):
-    code, captured = _dry_run(tmp_path, monkeypatch, capsys, "ver2_edu", ["head", "left_knee_pitch", "0x1"])
+def test_dry_run_head_name_and_hex_ver3(tmp_path, monkeypatch, capsys):
+    code, captured = _dry_run(tmp_path, monkeypatch, capsys, "ver3", ["head", "left_knee_pitch", "0x1"])
     out = captured.out
     assert code == 0
     assert "Selected    : 1, 4, 26–27 (4 motors)" in out
@@ -138,60 +132,28 @@ def test_dry_run_head_name_and_hex_edu(tmp_path, monkeypatch, capsys):
     assert sorted(rows) == [1, 4, 26, 27]
     assert "neck_yaw" in rows[26] and "rs05" in rows[26] and _limit_text(26) in rows[26]
     assert "neck_pitch" in rows[27] and "rs05" in rows[27] and _limit_text(27) in rows[27]
-    assert "not in sim" in rows[26] and "not in sim" in rows[27]
-    assert "not in sim" not in rows[1] + rows[4]
+    assert "not in sim" not in rows[1] + rows[4] + rows[26] + rows[27]
 
 
-def test_dry_run_head_only_edu_uses_only_profile(tmp_path, monkeypatch, capsys):
-    code, captured = _dry_run(tmp_path, monkeypatch, capsys, "ver2_edu", ["head"])
+def test_dry_run_head_only_ver3_uses_only_profile(tmp_path, monkeypatch, capsys):
+    code, captured = _dry_run(tmp_path, monkeypatch, capsys, "ver3", ["head"])
     assert code == 0
-    assert "Leg limits  : ver2_edu profile" in captured.out
+    assert "Leg limits  : ver3 profile" in captured.out
     assert "Would enable ID 26–27 after" in captured.out
 
 
 @pytest.mark.parametrize("variant, selection, message", [
-    ("ver2", ["15"], "motor ID 15 is not on ver2; ver2 has 1–12, 16–27"),
-    ("ver2_edu", ["28"], "motor ID 28 is not on ver2"),
-    ("ver2", ["waist"], "unknown motor selection 'waist'"),
-    ("ver2", ["left_wrist"], "unknown motor selection 'left_wrist'"),
+    ("ver3", ["15"], "motor ID 15 is not on ver3; ver3 has 1–12, 16–27"),
+    ("ver3", ["28"], "motor ID 28 is not on ver3"),
+    ("ver3", ["waist"], "unknown motor selection 'waist'"),
+    ("ver3", ["left_wrist"], "unknown motor selection 'left_wrist'"),
 ])
 def test_selection_errors(variant, selection, message, tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, variant)
     with pytest.raises(SystemExit) as info:
         mujoco_to_real.main(["--dry-run", "--motor-id", *selection])
     assert info.value.code == 2
     err = capsys.readouterr().err
     assert message in err and "Traceback" not in err
-
-
-@pytest.mark.parametrize("module, flag", [(mujoco_to_real, "--dry-run"), (real_to_mujoco, "--once")])
-def test_robot_mismatch(module, flag, tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_edu")
-    with pytest.raises(SystemExit) as info:
-        module.main([flag, "--robot", "max"])
-    assert info.value.code == 2
-    assert "invalid choice: 'max'" in capsys.readouterr().err
-
-
-def test_no_identity_file(tmp_path, monkeypatch, capsys):
-    path = _identity(tmp_path, monkeypatch, None)
-    for argv in ([], ["--dry-run"]):
-        with pytest.raises(SystemExit) as info:
-            mujoco_to_real.main(argv)
-        assert info.value.code == 2
-        err = capsys.readouterr().err
-        assert "no robot identity file" in err and str(path) in err
-    with pytest.raises(SystemExit) as info:
-        mujoco_to_real.main(["--robot", "edu"])
-    assert info.value.code == 2
-    assert "no robot identity file" in capsys.readouterr().err
-
-    assert mujoco_to_real.main(["--dry-run", "--robot", "edu", "--motor-id", "all"]) == 0
-    out = capsys.readouterr().out
-    assert f"Robot       : ver2 (from --robot edu (no identity file at {path}))" in out
-    assert f"no robot identity file at {path} (variant came from --robot)" in out
-    assert "Would enable ID 1–12, 16–27" in out
-    assert not path.exists()
 
 
 def _fake_sys_net(tmp_path):
@@ -259,8 +221,8 @@ def test_open_checked_translates_can_error(tmp_path):
     assert "sudo ip link set can0 up type can bitrate 1000000" in text
 
 
-def test_default_bus_plan_ver2():
-    plan = bench.bus_plan(VARIANT_MOTOR_IDS["ver2"])
+def test_default_bus_plan_ver3():
+    plan = bench.bus_plan(VARIANT_MOTOR_IDS["ver3"])
     assert plan == {
         "can0": {"left_leg": [1, 2, 3, 4, 5, 6]},
         "can1": {"right_leg": [7, 8, 9, 10, 11, 12]},
@@ -280,12 +242,12 @@ def test_bus_map_file_is_honoured(default_bus_map):
 def test_gain_table_covers_every_motor(monkeypatch):
     bench.check_gain_table()
     for joint in ALL_MOTORS:
-        assert joint.model_name in CONTROL_GAINS_BY_JOINT
-    partial = {k: v for k, v in CONTROL_GAINS_BY_JOINT.items() if k != "neck_pitch_joint"}
-    monkeypatch.setattr(bench, "CONTROL_GAINS_BY_JOINT", partial)
+        assert joint.motor_id in CONTROL_GAINS_BY_ID
+    partial = {k: v for k, v in CONTROL_GAINS_BY_ID.items() if k != 27}
+    monkeypatch.setattr(bench, "CONTROL_GAINS_BY_ID", partial)
     with pytest.raises(RuntimeError) as info:
         bench.check_gain_table()
-    assert "robonex-common has no gain entry for motor ID 27" in str(info.value)
+    assert "robot_defs has no gain entry for motor ID 27" in str(info.value)
 
 
 def test_bench_gains_and_cap():
@@ -293,12 +255,12 @@ def test_bench_gains_and_cap():
     kp, kd, capped = bench.bench_gains(ids, 1.0)
     assert capped == []
     for mid in ids:
-        assert (kp[mid], kd[mid]) == CONTROL_GAINS_BY_JOINT[MOTOR_BY_ID[mid].model_name]
+        assert (kp[mid], kd[mid]) == CONTROL_GAINS_BY_ID[mid]
     kp, kd, capped = bench.bench_gains(ids, 10.0)
     expected_capped = []
     for mid in ids:
         spec = MOTOR_SPECS[MOTOR_BY_ID[mid].motor_model]
-        base_kp, base_kd = CONTROL_GAINS_BY_JOINT[MOTOR_BY_ID[mid].model_name]
+        base_kp, base_kd = CONTROL_GAINS_BY_ID[mid]
         assert kp[mid] == min(base_kp * 10.0, spec.kp_max) <= spec.kp_max
         assert kd[mid] == min(base_kd * 10.0, spec.kd_max) <= spec.kd_max
         if base_kp * 10.0 > spec.kp_max or base_kd * 10.0 > spec.kd_max:
@@ -308,7 +270,6 @@ def test_bench_gains_and_cap():
 
 
 def test_dry_run_table_marks_capped(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_edu")
     args = mujoco_to_real.parse_args(["--dry-run", "--motor-id", "head", "1"])
     args.gain_scale = 10.0
     mujoco_to_real.run(args)
@@ -320,7 +281,7 @@ def test_dry_run_table_marks_capped(tmp_path, monkeypatch, capsys):
 def _patched_loader(monkeypatch, motor_id, ctrlrange):
     original = mujoco_to_real.load_fixed_model
 
-    def loader(path, motor_ids, variant="ver2"):
+    def loader(path, motor_ids, variant="ver3"):
         model_path, model, actuators = original(path, motor_ids, variant)
         model.jnt_range[model.actuator_trnid[actuators[motor_id], 0]] = ctrlrange
         return model_path, model, actuators
@@ -328,26 +289,11 @@ def _patched_loader(monkeypatch, motor_id, ctrlrange):
     monkeypatch.setattr(mujoco_to_real, "load_fixed_model", loader)
 
 
-@pytest.mark.parametrize("module, flag, variant", [
-    (mujoco_to_real, "--dry-run", "pro"), (mujoco_to_real, "--dry-run", "max"),
-    (real_to_mujoco, "--once", "pro"), (real_to_mujoco, "--once", "max"),
-])
-def test_retired_variants_are_refused(module, flag, variant, tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, variant)
-    monkeypatch.setattr(module, "open_hardware", lambda *a, **k: pytest.fail("a bus was opened"), raising=False)
-    with pytest.raises(SystemExit) as info:
-        module.main([flag])
-    assert info.value.code == 2
-    err = capsys.readouterr().err
-    assert f"names {variant}, which is retired" in err and "Traceback" not in err
-
-
 def test_leg_limit_mismatch_matches_no_profile(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_edu")
     _patched_loader(monkeypatch, 4, (-1.0, 0.1))
     assert mujoco_to_real.main(["--dry-run"]) == 1
     out = capsys.readouterr().out
-    assert "match 0 robonex-common robot models" in out and "Dry run:" not in out
+    assert "match 0 robot_defs robot models" in out and "Dry run:" not in out
 
 
 class FakeMotors:
@@ -414,8 +360,7 @@ def _assert_read_only(fake):
         assert int.from_bytes(data[0:2], "little") == MECHANICAL_POSITION_INDEX
 
 
-def test_real_to_mujoco_once_virtual_edu(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_edu")
+def test_real_to_mujoco_once_virtual_ver3(tmp_path, monkeypatch, capsys):
     _virtual_args(monkeypatch)
     beyond = MOTOR_LIMITS_BY_ID[26][1] + math.radians(10.0)
     fake = FakeMotors({
@@ -442,8 +387,7 @@ def test_real_to_mujoco_once_virtual_edu(tmp_path, monkeypatch, capsys):
     assert channels == {1: "can0", 2: "can0", 4: "can0", 26: "can4"}
 
 
-def test_real_to_mujoco_once_virtual_edu_head_not_in_sim(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_edu")
+def test_real_to_mujoco_once_virtual_ver3_head_in_sim(tmp_path, monkeypatch, capsys):
     _virtual_args(monkeypatch)
     fake = FakeMotors({"can0": {1: -0.25}, "can4": {26: 0.1, 27: -0.1}})
     try:
@@ -454,7 +398,7 @@ def test_real_to_mujoco_once_virtual_edu_head_not_in_sim(tmp_path, monkeypatch, 
     assert code == 0, out
     rows = _rows(out, "(one read)")
     for mid in (26, 27):
-        assert rows[mid].split()[-4:] == ["OK", "not", "in", "sim"]
+        assert rows[mid].split()[-2:] == ["OK", "ok"], rows[mid]
         assert _limit_text(mid) in rows[mid]
     assert rows[1].split()[-2:] == ["OK", "ok"]
     _assert_read_only(fake)
@@ -467,13 +411,13 @@ def test_mirror_leg_qpos(variant):
     )
     model.opt.gravity[:] = 0.0
     targets = {1: 0.1, 4: -0.4, 7: -0.1, 10: 0.4}
-    assert not set(range(16, 28)) & set(actuators)
+    assert set(range(16, 28)) <= set(actuators)
     selected = {mid: actuators[mid] for mid in targets}
     data = mujoco.MjData(model)
     qpos_addresses = real_to_mujoco.initialize_simulation(model, data, selected, targets)
     assert set(qpos_addresses) == set(targets)
     for mid, target in targets.items():
-        joint = model.joint(MOTOR_BY_ID[mid].model_name)
+        joint = model.joint(robot_model(variant).names_by_id[mid])
         assert qpos_addresses[mid] == int(joint.qposadr[0])
         assert abs(data.qpos[joint.qposadr[0]] - target) < math.radians(1.0), (mid, data.qpos[joint.qposadr[0]])
         assert data.ctrl[selected[mid]] == pytest.approx(target)

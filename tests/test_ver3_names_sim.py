@@ -10,8 +10,8 @@ import pytest
 
 import robonex_can
 import safety
-from robonex_common.models import robot_model
-from robonex_common.policy import PolicyContract
+from robot_defs.robot import robot_model
+from robot_defs.contract import PolicyContract
 from test_policy_to_real_timing import POLICY_TO_REAL, load_module, make_contract
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,13 +45,13 @@ def test_ver3_contract_gives_the_same_ids_and_leg_gains(ptr):
     assert rows[0] == ("left_hip_yaw_joint", 1)
     kp, kd = ptr.resolve_gains(1.0)
     v3 = robot_model("ver3").names_by_id
-    from robonex_common.actuators import control_gains
+    from robot_defs.robot import control_gains
     gains = control_gains("ver3")
     assert all((kp[mid], kd[mid]) == gains[v3[mid]] for mid in VER2_POLICY_IDS)
 
 
 def test_roll_pairs_follow_each_model():
-    for name in ("ver2_edu", "ver2", "ver3"):
+    for name in ("ver2_edu", "ver3"):
         assert safety.roll_pairs_for(robot_model(name), list(range(1, 13))) == VER2_ROLL_PAIRS
 
 
@@ -123,7 +123,7 @@ def test_ver3_adapter_refuses_servo_gains_that_differ_from_common():
     sim = _load_sim()
     model = mujoco.MjModel.from_xml_path(str(root / scene))
     elbow = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, "left_elbow")
-    from robonex_common.actuators import control_gains
+    from robot_defs.robot import control_gains
 
     gains = control_gains("ver3")
     as_position_servos(model, {

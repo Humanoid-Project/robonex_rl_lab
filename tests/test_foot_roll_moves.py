@@ -2,23 +2,22 @@ import math
 
 import pytest
 
-import bench
 import mujoco_to_real
 import real_to_mujoco
 import safety
-from robonex_common.foot_roll import foot_roll
-from robonex_common.joints import JOINT_BY_MODEL_NAME
-from robonex_common.models import ROBOT_MODELS
+from robonex_sdk_py.safety.foot_roll import foot_roll
+from robonex_can import motor_ids_by_name
+from robot_defs.robot import ROBOT_MODELS
 from test_policy_to_real_timing import POLICY_TO_REAL, FakeClock, FakeJoints, FakeMotor, load_module
 
 PROFILE = ROBOT_MODELS["ver2_edu"]
 ROLL = PROFILE.foot_roll
 LIMITS = PROFILE.joint_limits_by_id()
 STOPS = PROFILE.stop_limits_by_id()
-PAIRS = [(JOINT_BY_MODEL_NAME[u].motor_id, JOINT_BY_MODEL_NAME[l].motor_id, float(s)) for u, l, s in ROLL.pairs]
+PAIRS = [(motor_ids_by_name("ver2_edu")[u], motor_ids_by_name("ver2_edu")[l], float(s)) for u, l, s in ROLL.pairs]
 ANKLE_IDS = [mid for upper, lower, _ in PAIRS for mid in (upper, lower)]
 WIDE_ANKLE_LIMITS = {
-    JOINT_BY_MODEL_NAME[name].motor_id: (math.radians(lower), math.radians(upper))
+    motor_ids_by_name("ver2_edu")[name]: (math.radians(lower), math.radians(upper))
     for name, (lower, upper) in {
         "l_ankle_upper_joint": (-16.0, 50.0), "l_ankle_lower_joint": (-50.0, 30.0),
         "r_ankle_upper_joint": (-50.0, 16.0), "r_ankle_lower_joint": (-30.0, 50.0),
@@ -147,9 +146,6 @@ def test_zero_move_never_raises_an_out_of_band_start(monkeypatch, capsys):
 
 
 def test_mujoco_to_real_blocks_a_start_roll_outside_the_band(tmp_path, monkeypatch, capsys):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver2_edu\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
     args = mujoco_to_real.parse_args([])
     measured = {mid: 0.0 for mid in args.motor_ids}
     for upper, lower, sign in PAIRS:
@@ -214,18 +210,6 @@ def test_approach_pose_stays_in_the_band(ptr, capsys):
     assert max(abs(entry[2]) for entry in log) <= ptr.SETTINGS.approach_max_speed * 1.15
 
 
-def test_require_robot_model_honours_the_identity_env(tmp_path, monkeypatch, capsys):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver2_edu\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
-    safety.require_robot_model("ver2_edu")
-    assert str(identity) in capsys.readouterr().out
-    assert bench.attached_robot_model() == "ver2_edu"
-    identity.write_text("ver2_pro\n")
-    with pytest.raises(RuntimeError, match="ver2_pro"):
-        safety.require_robot_model("ver2_edu")
-
-
 def test_real_to_mujoco_flags_multiturn_mechpos():
     limits = {1: (-math.radians(90.0), math.radians(90.0))}
     assert real_to_mujoco.position_state(math.radians(365.6), limits[1], 0.05)[1] == "MULTITURN"
@@ -235,9 +219,6 @@ def test_real_to_mujoco_flags_multiturn_mechpos():
 
 
 def test_mujoco_to_real_run_splits_stop_and_command_limits(tmp_path, monkeypatch, capsys):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver2_edu\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
     seen = {}
 
     class Viewer:
@@ -268,9 +249,6 @@ def test_mujoco_to_real_run_splits_stop_and_command_limits(tmp_path, monkeypatch
 
 
 def test_mujoco_to_real_blocks_an_ankle_start_outside_the_command_range(tmp_path, monkeypatch, capsys):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver2_edu\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
     args = mujoco_to_real.parse_args([])
     margin = math.radians(args.limit_margin_deg)
     measured = {mid: 0.0 for mid in args.motor_ids}
@@ -308,9 +286,6 @@ class _NoViewer:
 
 @pytest.mark.parametrize("consent", [False, True])
 def test_mujoco_to_real_aux_motor_needs_placeholder_consent_before_can(consent, tmp_path, monkeypatch, capsys):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver2\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
     argv = ["--motor-id", "1", "27"] + (["--allow-placeholder-limits"] if consent else [])
     args = mujoco_to_real.parse_args(argv)
     monkeypatch.setattr(mujoco_to_real, "parse_args", lambda argv=None: args)

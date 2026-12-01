@@ -2,7 +2,8 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
-from robonex_common.paths import DESCRIPTION_REPO_NAMES, resolve_repo
+
+from robot_defs.paths import DESCRIPTION_REPO_NAMES, resolve_repo
 
 LEGACY_PATHS_FILE = Path("robots") / "legacy_paths.yaml"
 MOTOR = "motor"

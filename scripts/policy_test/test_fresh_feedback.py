@@ -21,8 +21,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import can
-from robonex_common.can import FeedbackHub, Motor
-from robonex_common.protocol import COMM_FEEDBACK, COMM_OPERATION, HOST_ID, build_arbitration_id, parse_arbitration_id
+from robonex_sdk_py.robstride.motor import FeedbackHub, Motor
+from robonex_sdk_py.robstride.protocol import COMM_FEEDBACK, COMM_OPERATION, HOST_ID, build_arbitration_id, parse_arbitration_id
 
 from policy_to_real import FreshFeedback, FreshResult
 

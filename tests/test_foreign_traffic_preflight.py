@@ -9,12 +9,13 @@ import pytest
 
 import bench
 import mujoco_to_real
-from robonex_common.joints import JOINT_BY_MODEL_NAME, MOTOR_BY_ID
+from robonex_sdk_py.robot.joints import MOTOR_BY_ID
+from robonex_can import motor_ids_by_name
 from test_policy_to_real_timing import make_contract, modules
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = make_contract()
-LEG_IDS = [JOINT_BY_MODEL_NAME[name].motor_id for name in CONTRACT.joint_order]
+LEG_IDS = [motor_ids_by_name("ver2_edu")[name] for name in CONTRACT.joint_order]
 
 
 
@@ -115,7 +116,6 @@ def run_deploy_to_open(module, monkeypatch, root, sleep, allow=False):
         raise Opened()
 
     monkeypatch.setattr(module, "verify_common_source", lambda contract: None)
-    monkeypatch.setattr(module, "require_robot_model", lambda name: None)
     monkeypatch.setattr(module, "check_foreign_traffic",
                         functools.partial(bench.check_foreign_traffic, sys_net=root, sleep=sleep))
     monkeypatch.setattr(module, "open_hardware", open_hardware)
@@ -168,14 +168,7 @@ def test_deploy_allow_foreign_readers_flag(modules, tmp_path):
     assert new.parse_args(["--policy", str(policy), "--allow-foreign-readers"]).allow_foreign_readers is True
 
 
-def _identity(tmp_path, monkeypatch):
-    identity = tmp_path / "robot_model"
-    identity.write_text("ver2_edu\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(identity))
-
-
 def test_mujoco_to_real_refuses_foreign_traffic_before_opening(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch)
     args = mujoco_to_real.parse_args([])
     assert args.allow_foreign_readers is False
     assert mujoco_to_real.parse_args(["--allow-foreign-readers"]).allow_foreign_readers is True
@@ -205,9 +198,8 @@ class _Tty:
 
 
 def test_joint_probe_refuses_foreign_traffic_before_opening(joint_probe, tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch)
     monkeypatch.setattr(sys, "stdin", _Tty())
-    argv = ["--motor-id", "1", "--profile", "step", "--robot-model", "ver2_edu", "--output", str(tmp_path / "p.csv")]
+    argv = ["--motor-id", "1", "--profile", "step", "--output", str(tmp_path / "p.csv")]
     assert joint_probe.parse_args(argv + ["--allow-foreign-readers"]).allow_foreign_readers is True
     args = joint_probe.parse_args(argv)
     assert args.allow_foreign_readers is False

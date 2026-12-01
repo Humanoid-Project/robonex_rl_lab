@@ -208,9 +208,9 @@ def test_full_deploy_summary_has_lag_fraction(module, monkeypatch, tmp_path, cap
 
 
 def test_zero_head_help_names_the_neck_motor_id(module, capsys):
-    from robonex_common.joints import ALL_MOTORS
+    from robonex_sdk_py.robot.joints import ALL_MOTORS
 
-    neck = next(spec.motor_id for spec in ALL_MOTORS if spec.model_name == "neck_pitch_joint")
+    neck = next(spec.motor_id for spec in ALL_MOTORS if spec.hardware_name == "neck_pitch")
     assert neck == 27
     with pytest.raises(SystemExit):
         module.parse_args(["--help"])

@@ -6,10 +6,11 @@ import can
 import pytest
 
 import safety
-from robonex_common.can import Motor
-from robonex_common.joints import JOINT_BY_MODEL_NAME, MOTOR_BY_ID
-from robonex_common.motors import MOTOR_SPECS
-from robonex_common.protocol import (
+from robonex_sdk_py.robstride.motor import Motor
+from robonex_sdk_py.robot.joints import MOTOR_BY_ID
+from robonex_can import motor_ids_by_name
+from robonex_sdk_py.robstride.specs import MOTOR_SPECS
+from robonex_sdk_py.robstride.protocol import (
     COMM_ENABLE,
     COMM_FEEDBACK,
     COMM_OPERATION,
@@ -25,7 +26,7 @@ from test_policy_to_real_recording import FakeHub, load_meta, run_full_deploy
 from test_policy_to_real_timing import make_contract, modules
 
 CONTRACT = make_contract()
-LEG_IDS = [JOINT_BY_MODEL_NAME[name].motor_id for name in CONTRACT.joint_order]
+LEG_IDS = [motor_ids_by_name("ver2_edu")[name] for name in CONTRACT.joint_order]
 
 
 def _feedback(motor_id):

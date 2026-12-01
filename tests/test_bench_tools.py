@@ -14,7 +14,7 @@ _MAP_DIR = Path(tempfile.mkdtemp(prefix="busmap_"))
 (_MAP_DIR / "bus_map.json").write_text(json.dumps({"right_arm": "can0"}))
 os.environ["ROBONEX_BUS_MAP"] = str(_MAP_DIR / "bus_map.json")
 
-from robonex_common.buses import bus_map as _bus_map
+from robonex_sdk_py.robot.buses import bus_map as _bus_map
 
 _bus_map.cache_clear()
 
@@ -25,8 +25,8 @@ import robonex_can
 import safety
 import mujoco_to_real
 import real_to_mujoco
-from robonex_common.joints import MOTOR_LIMITS_BY_ID
-from robonex_common.protocol import COMM_STOP, parse_arbitration_id
+from robonex_sdk_py.robot.joints import MOTOR_LIMITS_BY_ID
+from robonex_sdk_py.robstride.protocol import COMM_STOP, parse_arbitration_id
 
 _spec = importlib.util.spec_from_file_location("joint_probe", DEPLOY / "scripts" / "sysid" / "joint_probe.py")
 joint_probe = importlib.util.module_from_spec(_spec)
@@ -38,18 +38,10 @@ class _Tty:
         return True
 
 
-def _identity(tmp_path, monkeypatch, content):
-    path = tmp_path / "robot_model"
-    if content is not None:
-        path.write_text(content + "\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(path))
-    return path
-
-
-def _probe_args(tmp_path, monkeypatch, motor_id=1, robot="ver2_edu"):
+def _probe_args(tmp_path, monkeypatch, motor_id=1):
     monkeypatch.setattr(sys, "stdin", _Tty())
     return joint_probe.parse_args([
-        "--motor-id", str(motor_id), "--profile", "step", "--robot-model", robot,
+        "--motor-id", str(motor_id), "--profile", "step",
         "--output", str(tmp_path / "probe.csv"),
     ])
 
@@ -59,97 +51,56 @@ def _no_hardware(*_args, **_kwargs):
 
 
 def test_bus_map_fixture():
-    from robonex_common.joints import MOTOR_BY_ID
+    from robonex_sdk_py.robot.joints import MOTOR_BY_ID
     assert MOTOR_BY_ID[21].channel == "can0"
     assert MOTOR_BY_ID[26].channel == "can4"
 
 
-def test_identity_reader_missing_and_directory(tmp_path):
-    assert bench.attached_robot_model(tmp_path / "absent") is None
-    with pytest.raises(ValueError) as info:
-        bench.attached_robot_model(tmp_path)
-    assert str(tmp_path) in str(info.value) and "cannot read the robot identity file" in str(info.value)
+@pytest.mark.parametrize("name", ["ver2", "ver2_edu", "edu", "ver2_pro"])
+def test_bench_variant_refuses_ver2_names(name):
+    with pytest.raises(ValueError, match="Ver.3 only"):
+        bench.variant_name(name)
+    with pytest.raises(ValueError, match="Ver.3 only"):
+        safety.fixed_model_path(name)
+    assert bench.variant_name("ver3") == "ver3"
+    assert bench.resolve_variant()[0] == "ver3"
+    assert bench.VARIANT_IDS == {"ver3": tuple(range(1, 13)) + tuple(range(16, 28))}
 
 
-def test_identity_reader_unreadable(tmp_path):
-    if os.geteuid() == 0:
-        pytest.skip("root reads any file")
-    path = tmp_path / "robot_model"
-    path.write_text("ver2_edu\n")
-    path.chmod(0)
-    try:
-        with pytest.raises(ValueError) as info:
-            bench.attached_robot_model(path)
-        assert str(path) in str(info.value) and "Permission denied" in str(info.value)
-    finally:
-        path.chmod(0o600)
-
-
-def test_require_robot_model_directory_is_runtime_error(tmp_path):
-    with pytest.raises(RuntimeError) as info:
-        safety.require_robot_model("ver2_edu", tmp_path)
-    assert str(tmp_path) in str(info.value) and "Motors will not be enabled" in str(info.value)
-
-
-@pytest.mark.parametrize("module", [mujoco_to_real, real_to_mujoco])
-def test_mains_identity_directory_is_friendly(module, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(tmp_path))
-    with pytest.raises(SystemExit) as info:
-        module.main(["--robot", "edu"] + (["--dry-run"] if module is mujoco_to_real else ["--once"]))
-    assert info.value.code == 2
-    err = capsys.readouterr().err
-    assert "cannot read the robot identity file" in err and str(tmp_path) in err
-    assert "Traceback" not in err
-
-
-def test_mujoco_to_real_run_identity_unreadable_exit_1(tmp_path, monkeypatch, capsys):
-    path = _identity(tmp_path, monkeypatch, "ver2_edu")
-    args = mujoco_to_real.parse_args([])
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(tmp_path))
-    monkeypatch.setattr(mujoco_to_real, "open_hardware", _no_hardware)
-    monkeypatch.setattr(mujoco_to_real, "parse_args", lambda argv=None: args)
-    assert mujoco_to_real.main([]) == 1
-    out = capsys.readouterr().out
-    assert "Stopped: cannot read the robot identity file" in out
-    assert path.exists()
-
-
-def test_joint_probe_refuses_retired_identity_before_hardware(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_pro")
-    args = _probe_args(tmp_path, monkeypatch, robot="ver2")
-    monkeypatch.setattr(joint_probe, "open_hardware", lambda *a, **k: pytest.fail("bus opened for a retired robot model"))
-    monkeypatch.setattr(builtins, "input", lambda *_: pytest.fail("no confirmation before the identity check"))
-    assert joint_probe.run(args) == 1
-    assert "ver2_pro is retired" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("content, expected", [
-    (None, "No robot identity"),
-    ("ver2_pro", "ver2_pro is retired"),
-    ("ver9", "names an unknown robot model 'ver9'"),
+@pytest.mark.parametrize("module, argv", [
+    (mujoco_to_real, ["--dry-run", "--robot", "ver2"]),
+    (real_to_mujoco, ["--once", "--robot", "edu"]),
 ])
-def test_joint_probe_identity_errors_exit_1(content, expected, tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, content)
-    args = _probe_args(tmp_path, monkeypatch)
-    monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
-    monkeypatch.setattr(builtins, "input", lambda *_: pytest.fail("no confirmation before the identity check"))
-    assert joint_probe.run(args) == 1
+def test_bench_mains_have_no_robot_flag_any_more(module, argv, monkeypatch, capsys):
+    monkeypatch.setattr(module, "open_hardware", _no_hardware)
+    with pytest.raises(SystemExit) as info:
+        module.main(argv)
+    assert info.value.code == 2
+    assert "unrecognized arguments: --robot" in capsys.readouterr().err
+
+
+def test_joint_probe_has_no_robot_model_flag_any_more(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", _Tty())
+    with pytest.raises(SystemExit) as info:
+        joint_probe.parse_args(["--motor-id", "1", "--profile", "step", "--robot-model", "ver2",
+                                "--output", str(tmp_path / "probe.csv")])
+    assert info.value.code == 2
+    assert "unrecognized arguments: --robot-model" in capsys.readouterr().err
+    assert _probe_args(tmp_path, monkeypatch).robot_model == "ver3"
+
+
+def test_a_leftover_identity_file_is_ignored(tmp_path, monkeypatch, capsys):
+    identity = tmp_path / "robot_model"
+    identity.write_text("ver2\n")
+    monkeypatch.setenv("ROBONEX_ROBOT_MODEL_FILE", str(identity))
+    assert not hasattr(bench, "attached_robot_model") and not hasattr(safety, "require_robot_model")
+    assert mujoco_to_real.main(["--dry-run"]) in (0, None)
     out = capsys.readouterr().out
-    assert "Stopped: " in out and expected in out
-    assert not (tmp_path / "probe.csv").exists()
-
-
-def test_joint_probe_identity_directory_exit_1(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(tmp_path))
-    args = _probe_args(tmp_path, monkeypatch)
-    monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
-    monkeypatch.setattr(builtins, "input", lambda *_: pytest.fail("no confirmation before the identity check"))
-    assert joint_probe.run(args) == 1
-    assert "Stopped: cannot read the robot identity file" in capsys.readouterr().out
+    assert "Robot       : ver3 (from robonex-sdk-python 3 (Ver.3 only))" in out
+    assert "identity" not in out
 
 
 def test_joint_probe_ctrl_c_at_confirmation(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_edu")
     args = _probe_args(tmp_path, monkeypatch)
     monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
 
@@ -161,19 +112,8 @@ def test_joint_probe_ctrl_c_at_confirmation(tmp_path, monkeypatch, capsys):
     assert "Stop requested." in capsys.readouterr().out
 
 
-def test_joint_probe_main_identity_error_no_traceback(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, None)
-    monkeypatch.setattr(sys, "stdin", _Tty())
-    monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
-    code = joint_probe.main(["--motor-id", "1", "--profile", "step", "--robot-model", "ver2_edu",
-                             "--output", str(tmp_path / "probe.csv")])
-    assert code == 1
-    assert "No robot identity" in capsys.readouterr().out
-
-
 def test_joint_probe_idle_stop_respects_variant(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_edu")
-    args = _probe_args(tmp_path, monkeypatch, motor_id=1, robot="ver2_edu")
+    args = _probe_args(tmp_path, monkeypatch, motor_id=1)
     monkeypatch.setattr(joint_probe, "DEFAULT_INTERFACE", "virtual")
     monkeypatch.setattr(builtins, "input", lambda *_: "")
 
@@ -196,15 +136,8 @@ def test_joint_probe_idle_stop_respects_variant(tmp_path, monkeypatch, capsys):
         listener.shutdown()
     assert stopped - {1} == {2, 3, 4, 5, 6, 21, 22, 23, 24, 25}
     out = capsys.readouterr().out
-    assert "Stop frame first to the other ver2 motors on can0: 2–6, 21–25" in out
+    assert "Stop frame first to the other ver3 motors on can0: 2–6, 21–25" in out
     assert "Stopped: test stop before enable" in out
-
-
-def test_joint_probe_retired_robot_model_argument_is_refused(tmp_path, monkeypatch, capsys):
-    with pytest.raises(SystemExit) as info:
-        _probe_args(tmp_path, monkeypatch, motor_id=1, robot="ver2_pro")
-    assert info.value.code == 2
-    assert "invalid choice: 'ver2_pro'" in capsys.readouterr().err
 
 
 def test_help_texts(capsys):
@@ -213,20 +146,20 @@ def test_help_texts(capsys):
             module.parse_args(["--help"])
     out = " ".join(capsys.readouterr().out.split())
     assert "(head, arms)" not in out
-    assert "without a MuJoCo actuator on the attached variant is moved to zero and held there" in out
-    assert "without a MuJoCo actuator on the attached variant is read and printed only" in out
+    assert "without a MuJoCo actuator on ver3 is moved to zero and held there" in out
+    assert "without a MuJoCo actuator on ver3 is read and printed only" in out
     assert "Sends only parameter reads (mechPos) and, except with --once, stop frames" in out
 
 
 def test_placeholder_banner_wording(capsys):
     ids = [16, 17, 18, 19, 20]
-    bench.print_banner("ver2", "test", ids, {mid: mid for mid in ids}, "model.xml", interface="virtual")
+    bench.print_banner("ver3", "test", ids, {mid: mid for mid in ids}, "model.xml", interface="virtual")
     out = capsys.readouterr().out
     placeholders = [mid for mid in ids if 16 <= mid <= 27]
     if placeholders:
         cad = [mid for mid in placeholders if mid in (17, 18, 19, 22, 23, 24, 27)]
         rest = [mid for mid in placeholders if mid not in cad]
-        assert (f"PLACEHOLDER : limits of ID {bench.format_ids(placeholders)} are not measured in robonex-common "
+        assert (f"PLACEHOLDER : limits of ID {bench.format_ids(placeholders)} are not measured "
                 f"(CAD contact edges: {bench.format_ids(cad)}; placeholders: {bench.format_ids(rest)})") in out
     else:
         assert "PLACEHOLDER" not in out
@@ -234,7 +167,6 @@ def test_placeholder_banner_wording(capsys):
 
 
 def test_dry_run_legs_still_works(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2_edu")
     assert mujoco_to_real.main(["--dry-run"]) in (0, None)
     out = capsys.readouterr().out
     assert "Would enable ID 1–12" in out
@@ -242,8 +174,7 @@ def test_dry_run_legs_still_works(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize("motor_id", [16, 26, 27])
 def test_joint_probe_refuses_an_aux_motor_without_placeholder_consent(motor_id, tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2")
-    args = _probe_args(tmp_path, monkeypatch, motor_id=motor_id, robot="ver2")
+    args = _probe_args(tmp_path, monkeypatch, motor_id=motor_id)
     monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
     monkeypatch.setattr(joint_probe, "check_foreign_traffic", _no_hardware)
     monkeypatch.setattr(builtins, "input", _no_hardware)
@@ -253,10 +184,9 @@ def test_joint_probe_refuses_an_aux_motor_without_placeholder_consent(motor_id, 
 
 
 def test_joint_probe_aux_motor_with_consent_reaches_the_confirmation(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2")
     monkeypatch.setattr(sys, "stdin", _Tty())
     args = joint_probe.parse_args([
-        "--motor-id", "27", "--profile", "step", "--robot-model", "ver2",
+        "--motor-id", "27", "--profile", "step",
         "--output", str(tmp_path / "probe.csv"), "--allow-placeholder-limits",
     ])
     monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)
@@ -271,8 +201,7 @@ def test_joint_probe_aux_motor_with_consent_reaches_the_confirmation(tmp_path, m
 
 
 def test_leg_probe_needs_no_placeholder_consent(tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2")
-    args = _probe_args(tmp_path, monkeypatch, motor_id=1, robot="ver2")
+    args = _probe_args(tmp_path, monkeypatch, motor_id=1)
 
     def cancel(*_args):
         raise KeyboardInterrupt
@@ -285,10 +214,9 @@ def test_leg_probe_needs_no_placeholder_consent(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize("motor_id", [17, 22])
 def test_joint_probe_refuses_a_blocked_rs10p_motor_even_with_consent(motor_id, tmp_path, monkeypatch, capsys):
-    _identity(tmp_path, monkeypatch, "ver2")
     monkeypatch.setattr(sys, "stdin", _Tty())
     args = joint_probe.parse_args([
-        "--motor-id", str(motor_id), "--profile", "step", "--robot-model", "ver2",
+        "--motor-id", str(motor_id), "--profile", "step",
         "--output", str(tmp_path / "probe.csv"), "--allow-placeholder-limits",
     ])
     monkeypatch.setattr(joint_probe, "open_hardware", _no_hardware)

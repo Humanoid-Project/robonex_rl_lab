@@ -112,7 +112,6 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
         return original_close(self)
 
     monkeypatch.setattr(module, "verify_common_source", lambda contract: None)
-    monkeypatch.setattr(module, "require_robot_model", lambda name: None)
     opened = []
 
     def open_hardware(ids, interface, host_id):
@@ -179,8 +178,8 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
 
 
 def test_full_deploy_stops_on_the_stop_limits(modules, monkeypatch, tmp_path, capsys):
-    from robonex_common.joints import JOINT_BY_MODEL_NAME
-    from robonex_common.models import robot_model
+    from robonex_can import motor_ids_by_name
+    from robot_defs.robot import robot_model
 
     _, new = modules
     run = run_full_deploy(new, monkeypatch, tmp_path)
@@ -188,7 +187,7 @@ def test_full_deploy_stops_on_the_stop_limits(modules, monkeypatch, tmp_path, ca
     assert run.error is None
     profile = robot_model(run.contract.robot_model)
     stops, commands = profile.stop_limits_by_id(), profile.joint_limits_by_id()
-    leg_ids = [JOINT_BY_MODEL_NAME[name].motor_id for name in run.contract.joint_order]
+    leg_ids = [motor_ids_by_name("ver2_edu")[name] for name in run.contract.joint_order]
     for phase in ("preflight", "enable", "approach", "policy_loop"):
         assert {mid: run.limits[phase][mid] for mid in leg_ids} == {mid: stops[mid] for mid in leg_ids}
     assert {mid: run.limits["approach_command"][mid] for mid in leg_ids} == {mid: commands[mid] for mid in leg_ids}
@@ -197,15 +196,15 @@ def test_full_deploy_stops_on_the_stop_limits(modules, monkeypatch, tmp_path, ca
 
 def test_full_deploy_refuses_an_ankle_start_between_the_command_and_stop_limits(modules, monkeypatch, tmp_path,
                                                                                 capsys):
-    from robonex_common.foot_roll import foot_roll
-    from robonex_common.joints import JOINT_BY_MODEL_NAME
-    from robonex_common.models import robot_model
+    from robonex_sdk_py.safety.foot_roll import foot_roll
+    from robonex_can import motor_ids_by_name
+    from robot_defs.robot import robot_model
 
     _, new = modules
     profile = robot_model("ver2_edu")
     stops, commands = profile.stop_limits_by_id(), profile.joint_limits_by_id()
-    upper = JOINT_BY_MODEL_NAME["l_ankle_upper_joint"].motor_id
-    lower = JOINT_BY_MODEL_NAME["l_ankle_lower_joint"].motor_id
+    upper = motor_ids_by_name("ver2_edu")["l_ankle_upper_joint"]
+    lower = motor_ids_by_name("ver2_edu")["l_ankle_lower_joint"]
     start = {upper: math.radians(30.0), lower: math.radians(-3.0)}
     assert commands[upper][1] < start[upper] < stops[upper][1]
     assert abs(foot_roll(start[upper], start[lower], profile.foot_roll.coeffs)) < profile.foot_roll.limit
@@ -467,7 +466,7 @@ def test_full_deploy_holds_the_neck_at_zero_and_brakes_it(modules, monkeypatch, 
 
 def test_neck_hold_uses_the_common_limit_of_id_27(modules, monkeypatch, tmp_path):
     from dataclasses import replace
-    from robonex_common.joints import MOTOR_LIMITS_BY_ID
+    from robonex_sdk_py.robot.joints import MOTOR_LIMITS_BY_ID
     _, policy_module = modules
     monkeypatch.setattr(policy_module, "SETTINGS", replace(policy_module.SETTINGS, hold_head=True))
     run = run_full_deploy(policy_module, monkeypatch, tmp_path)

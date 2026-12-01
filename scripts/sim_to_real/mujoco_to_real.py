@@ -28,20 +28,16 @@ from robonex_can import (
     stop_idle_motors,
 )
 
-from robonex_can import MOTOR_MODELS, blocked_motor_problem
-from robonex_common.joints import MOTOR_BY_ID
+from robonex_can import MOTOR_BY_ID, MOTOR_MODELS, blocked_motor_problem
 from bench import (
-    ROBOT_VARIANTS,
     VARIANT_IDS,
     add_placeholder_consent_flag,
-    attached_robot_model,
     bench_gains,
     channel_problems,
     check_foreign_traffic,
     check_gain_table,
     deg_text,
     format_ids,
-    identity_path,
     open_checked,
     motion_gate,
     placeholder_ids,
@@ -65,7 +61,6 @@ from safety import (
     shutdown_report_lines,
     clip_roll_targets,
     hold_roll_band,
-    require_robot_model,
     roll_pairs_for,
     safe_limits,
     start_box_blocks,
@@ -97,9 +92,7 @@ def parse_args(argv=None):
         description="Track fixed-base MuJoCo targets with RoboNex motors."
     )
     parser.add_argument("--motor-id", dest="motor_id", nargs="+", metavar="MOTOR",
-                        help=selection_help() + ". A motor without a MuJoCo actuator on the attached variant is moved to zero and held there")
-    parser.add_argument("--robot", choices=tuple(ROBOT_VARIANTS),
-                        help="Check only: must match the robot identity file, which sets the variant")
+                        help=selection_help() + ". A motor without a MuJoCo actuator on ver3 is moved to zero and held there")
     parser.add_argument("--remote", metavar="HOST",
                         help="Take the slider targets over UDP from slider_sender.py on HOST instead of a local MuJoCo viewer (headless, for the Jetson)")
     parser.add_argument("--dry-run", action="store_true",
@@ -109,7 +102,7 @@ def parse_args(argv=None):
     add_placeholder_consent_flag(parser)
     args = parser.parse_args(argv)
     try:
-        args.variant, args.variant_source = resolve_variant(args.robot, need_identity=not args.dry_run)
+        args.variant, args.variant_source = resolve_variant()
         args.motor_ids = resolve_motor_ids(args.motor_id, args.variant)
         args.model = fixed_model_path(args.variant)
     except ValueError as error:
@@ -200,8 +193,6 @@ def dry_run_report(args, motor_ids, model_path, hard_limits, actuator_ids, cappe
     placeholders = placeholder_ids(motor_ids)
     if placeholders and not args.allow_placeholder_limits:
         blockers.append(f"motor IDs {format_ids(placeholders)} have placeholder limits: pass --allow-placeholder-limits")
-    if attached_robot_model(identity_path()) is None:
-        blockers.append(f"no robot identity file at {identity_path()} (variant came from --robot)")
     if blockers:
         print("A real run would stop before enabling:\n  " + "\n  ".join(blockers))
     print(f"Would enable ID {format_ids(motor_ids)} after the preflight zero check and the Enter confirmation.")
@@ -619,7 +610,6 @@ def run(args):
     if args.dry_run:
         dry_run_report(args, motor_ids, model_path, hard_limits, actuator_ids, capped)
         return
-    require_robot_model(args.variant, identity_path())
     motion_gate(motor_ids, args.allow_placeholder_limits)
     data = mujoco.MjData(model)
     data.ctrl[:] = 0.0

@@ -4,8 +4,8 @@ import threading
 import can
 
 import safety
-from robonex_common.can import Motor
-from robonex_common.protocol import COMM_PARAMETER_READ, HOST_ID, MECHANICAL_POSITION_INDEX, build_arbitration_id, parse_arbitration_id
+from robonex_sdk_py.robstride.motor import Motor
+from robonex_sdk_py.robstride.protocol import COMM_PARAMETER_READ, HOST_ID, MECHANICAL_POSITION_INDEX, build_arbitration_id, parse_arbitration_id
 
 
 def _responder(bus, stop, status):

@@ -27,7 +27,6 @@ from robonex_can import (
     clamp,
 )
 from bench import (
-    ROBOT_VARIANTS,
     VARIANT_IDS,
     deg_text,
     open_checked,
@@ -54,15 +53,13 @@ def parse_args(argv=None):
         dest="motor_id",
         nargs="+",
         metavar="MOTOR",
-        help=selection_help() + ". A motor without a MuJoCo actuator on the attached variant is read and printed only",
+        help=selection_help() + ". A motor without a MuJoCo actuator on ver3 is read and printed only",
     )
-    parser.add_argument("--robot", choices=tuple(ROBOT_VARIANTS),
-                        help="Variant check: must match the robot identity file; without that file it sets the variant")
     parser.add_argument("--once", action="store_true",
                         help="Read every selected motor once, print one table and exit; no viewer, no stop frame")
     args = parser.parse_args(argv)
     try:
-        args.variant, args.variant_source = resolve_variant(args.robot, need_identity=False)
+        args.variant, args.variant_source = resolve_variant()
         args.motor_ids = resolve_motor_ids(args.motor_id, args.variant)
         args.model = fixed_model_path(args.variant)
     except ValueError as error:

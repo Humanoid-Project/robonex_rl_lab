@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from robonex_common.joints import JOINT_BY_MODEL_NAME
-from robonex_common.runtime import ActionPipeline
+from robonex_can import motor_ids_by_name
+from robot_defs.runtime import ActionPipeline
 from test_policy_to_real_timing import POLICY_TO_REAL, FakeMotor, load_module, make_contract
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +82,7 @@ def judge_targets(itm, contract, actions, period):
 
 def deploy_targets(ptr, contract, actions, period):
     pipeline = ActionPipeline(contract)
-    motor_ids = [JOINT_BY_MODEL_NAME[name].motor_id for name in contract.joint_order]
+    motor_ids = [motor_ids_by_name("ver2_edu")[name] for name in contract.joint_order]
     start = {mid: float(p) for mid, p in zip(motor_ids, contract.action_offsets)}
     log = []
     motors = {mid: FakeMotor(mid, start[mid], log, True) for mid in motor_ids}
@@ -180,7 +180,7 @@ class SteppingClock:
 
 
 def test_commander_stamps_first_and_last_frame(ptr, contract, monkeypatch):
-    motor_ids = [JOINT_BY_MODEL_NAME[name].motor_id for name in contract.joint_order]
+    motor_ids = [motor_ids_by_name("ver2_edu")[name] for name in contract.joint_order]
     start = {mid: float(p) for mid, p in zip(motor_ids, contract.action_offsets)}
     clock = SteppingClock(1_000_000)
     log = []

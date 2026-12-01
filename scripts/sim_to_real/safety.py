@@ -6,7 +6,6 @@ per-script speed/accel caps stay in the scripts themselves.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from pathlib import Path
 import math
 import signal
 import threading
@@ -15,13 +14,9 @@ import time
 import can
 import mujoco
 import numpy as np
-from robonex_common.can import drain
-from robonex_common.foot_roll import clip_foot_roll, foot_roll
-from robonex_common.joints import canonical_variant
-from robonex_common.models import ROBOT_MODELS, VER3_MODELS, robot_model
-from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
-from robonex_common.joints import MOTOR_BY_ID
-from robonex_common.protocol import (
+from robonex_sdk_py.robstride.motor import drain
+from robonex_sdk_py.safety.foot_roll import clip_foot_roll, foot_roll
+from robonex_sdk_py.robstride.protocol import (
     COMM_ENABLE,
     COMM_OPERATION,
     COMM_PARAMETER_READ,
@@ -33,16 +28,17 @@ from robonex_common.protocol import (
     parse_arbitration_id,
 )
 
+from robot_defs.robot import CONTROL_GAINS_BY_ID, VER3_MODELS
+
 try:
-    from bench import LEG_MOTOR_IDS, RETIRED_NOTE, RETIRED_ROBOT_MODELS, ROBOT_VARIANTS, attached_robot_model, identity_path
+    from bench import LEG_MOTOR_IDS, variant_name
 except ModuleNotFoundError:
-    from .bench import LEG_MOTOR_IDS, RETIRED_NOTE, RETIRED_ROBOT_MODELS, ROBOT_VARIANTS, attached_robot_model, identity_path
+    from .bench import LEG_MOTOR_IDS, variant_name
 from mujoco_bridge import as_position_servos, description_file, joint_range, load_fixed_base
 from robonex_can import (
     FeedbackHub,
     JOINT_LIMITS_RAD,
     JOINT_MAP,
-    MOTOR_ACTUATORS,
     actuator_names_by_id,
     MOTOR_MODELS,
     POLICY_MOTOR_IDS,
@@ -117,18 +113,19 @@ def safe_limits(motor_ids, margin_rad, limits):
     return result
 
 def verify_model_limits(model, actuator_ids, motor_ids, variant=None):
-    candidates = VER3_MODELS if variant in VER3_MODELS else ROBOT_MODELS
+    candidates = VER3_MODELS
+    names = actuator_names_by_id(variant_name(variant or "ver3"))
     simulated = [mid for mid in motor_ids if mid in actuator_ids]
     got = {mid: joint_range(model, actuator_ids[mid]) for mid in simulated}
     mismatched = [
-        f"ID {mid} {JOINT_MAP[mid]} (actuator {MOTOR_ACTUATORS[mid]}): MuJoCo joint range {got[mid]} "
-        f"!= robonex-common {JOINT_LIMITS_RAD[mid]}"
+        f"ID {mid} {JOINT_MAP[mid]} (actuator {names[mid]}): MuJoCo joint range {got[mid]} "
+        f"!= robonex-sdk-python {JOINT_LIMITS_RAD[mid]}"
         for mid in simulated
         if mid not in LEG_MOTOR_IDS and not np.allclose(got[mid], JOINT_LIMITS_RAD[mid], atol=5e-6, rtol=0.0)
     ]
     if mismatched:
         raise RuntimeError(
-            "MuJoCo actuator limits differ from robonex-common MOTOR_LIMITS_BY_ID:\n  "
+            "MuJoCo actuator limits differ from robonex-sdk-python MOTOR_LIMITS_BY_ID:\n  "
             + "\n  ".join(mismatched)
             + "\nUse matching source and generated models."
         )
@@ -148,63 +145,25 @@ def verify_model_limits(model, actuator_ids, motor_ids, variant=None):
             matches.append(profile)
     if len(matches) != 1:
         raise RuntimeError(
-            f"MuJoCo actuator limits {got} match {len(matches)} robonex-common robot models "
+            f"MuJoCo actuator limits {got} match {len(matches)} robot_defs robot models "
             f"({', '.join(sorted(candidates))}); exactly one must match. "
             "Use matching source and generated models."
         )
     return matches[0]
 
-LEG_PROFILE = {identity: robot_model(identity).leg_profile for identity in ROBOT_VARIANTS.values()}
-
-
 FIXED_MODELS = {
-    "ver2": ("robots/ver2_description/mjcf/scene_edu.xml", "robots/ver2_description/mjcf/scene_edu_fixed.xml",
-             "ver2/mujoco/robot/edu/scene_fixed.xml"),
     "ver3": ("robots/ver3_description/mjcf/scene_full.xml", "robots/ver3_description/mjcf/scene_full_fixed.xml",
              "ver3/mujoco/robot/full/scene_fixed.xml"),
 }
 
 
 def fixed_model_path(variant):
-    if variant in RETIRED_ROBOT_MODELS:
-        raise ValueError(f"{variant} is {RETIRED_NOTE}; it has no MuJoCo model")
-    variant = canonical_variant(ROBOT_VARIANTS.get(variant, variant))
+    variant = variant_name(variant)
     if variant not in FIXED_MODELS:
         raise ValueError(
             f"{variant} has no MuJoCo model: robonex-description keeps only {', '.join(FIXED_MODELS)}"
         )
     return description_file(FIXED_MODELS[variant], anchors=(__file__,))
-
-
-
-
-def require_robot_model(expected, path=None):
-    path = identity_path() if path is None else Path(path)
-    try:
-        attached = attached_robot_model(path)
-    except ValueError as error:
-        raise RuntimeError(f"{error}. Motors will not be enabled.") from None
-    known_names = set(ROBOT_MODELS) | set(VER3_MODELS) | set(ROBOT_VARIANTS.values())
-    known = ", ".join(sorted(known_names))
-    if attached is None:
-        raise RuntimeError(
-            f"No robot identity: write the attached robot's model ({known}) to {path}, e.g. "
-            f"`mkdir -p {path.parent} && echo ver2 > {path}`. Motors will not be enabled."
-        )
-    for name in (attached, expected):
-        if name in RETIRED_ROBOT_MODELS:
-            raise RuntimeError(
-                f"{name} is {RETIRED_NOTE}. "
-                "Motors will not be enabled."
-            )
-    if canonical_variant(attached) not in known_names:
-        raise RuntimeError(f"{path} names an unknown robot model {attached!r} (known: {known})")
-    if canonical_variant(attached) != canonical_variant(expected):
-        raise RuntimeError(
-            f"The attached robot is {attached} ({path}), but this run is for {expected}. "
-            "Motors will not be enabled."
-        )
-    print(f"Robot       : {attached} (from {path})")
 
 
 def roll_pairs_for(profile, motor_ids):
@@ -283,7 +242,7 @@ def hold_roll_band(commands, previous, pairs, limits, roll):
     return out
 
 
-def load_fixed_model(path, motor_ids, variant="ver2"):
+def load_fixed_model(path, motor_ids, variant="ver3"):
     path = path.expanduser().resolve()
     if not path.is_file():
         raise RuntimeError(
@@ -312,8 +271,8 @@ def load_fixed_model(path, motor_ids, variant="ver2"):
     gains = {}
     for aid in range(model.nu):
         mid = motor_by_name.get(mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, aid))
-        if mid is not None and MOTOR_BY_ID[mid].model_name in CONTROL_GAINS_BY_JOINT:
-            gains[aid] = CONTROL_GAINS_BY_JOINT[MOTOR_BY_ID[mid].model_name]
+        if mid is not None and mid in CONTROL_GAINS_BY_ID:
+            gains[aid] = CONTROL_GAINS_BY_ID[mid]
     as_position_servos(model, gains)
     return path, model, actuator_ids
 

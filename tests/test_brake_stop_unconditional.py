@@ -4,8 +4,8 @@ import can
 import pytest
 
 import safety
-from robonex_common.can import Motor
-from robonex_common.protocol import COMM_STOP, parse_arbitration_id
+from robonex_sdk_py.robstride.motor import Motor
+from robonex_sdk_py.robstride.protocol import COMM_STOP, parse_arbitration_id
 
 
 class RecordingMotor:

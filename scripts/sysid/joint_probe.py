@@ -17,21 +17,17 @@ REPO_ROOT = THIS_FILE.parents[2]
 sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(SCRIPTS_DIR / "sim_to_real"))
 
-from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
-from robonex_common.joints import ALL_MOTORS, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
+from robonex_sdk_py.robot.joints import ALL_MOTORS, MOTOR_BY_ID, MOTOR_LIMITS_BY_ID
 from robonex_can import DEFAULT_INTERFACE, HOST_ID, JOINT_MAP, blocked_motor_problem, stop_idle_motors
-from robonex_common.models import robot_model
-from bench import VARIANT_IDS, add_placeholder_consent_flag, check_foreign_traffic, format_ids, identity_path, motion_gate
+from robot_defs.robot import CONTROL_GAINS_BY_ID, robot_model
+from bench import VARIANT_IDS, add_placeholder_consent_flag, check_foreign_traffic, format_ids, motion_gate, resolve_variant
 from safety import (
-    LEG_PROFILE,
-    ROBOT_VARIANTS,
     brake_and_stop,
     install_stop_signals,
     mask_signals,
     restore_signals,
     enable_with_runtime_feedback,
     open_hardware,
-    require_robot_model,
     runtime_safety_reason,
     safe_limits,
     shutdown_report_lines,
@@ -74,8 +70,6 @@ def parse_args(argv=None):
     )
     parser.add_argument("--motor-id", type=lambda v: int(v, 0), required=True)
     parser.add_argument("--profile", choices=("step", "triangle", "chirp"), required=True)
-    parser.add_argument("--robot-model", choices=tuple(sorted(ROBOT_VARIANTS)), required=True,
-                        help="attached robot model (ver2; edu and ver2_edu are its legacy names)")
     parser.add_argument("--amplitude", type=float, default=0.05, help="rad, at most %.2f" % MAX_AMPLITUDE_RAD)
     parser.add_argument("--duration", type=float, default=20.0, help="seconds, at most %.0f" % MAX_DURATION_S)
     parser.add_argument("--hold", type=float, default=1.0, help="step: seconds per level")
@@ -90,14 +84,14 @@ def parse_args(argv=None):
                         help="start even when the CAN channel already carries traffic from another program; warn instead of refusing")
     add_placeholder_consent_flag(parser)
     args = parser.parse_args(argv)
-    args.robot_model = ROBOT_VARIANTS[args.robot_model]
+    args.robot_model, _ = resolve_variant()
     if args.motor_id not in MOTOR_BY_ID:
         parser.error(f"unknown motor id {args.motor_id}")
     if args.motor_id not in VARIANT_IDS[args.robot_model]:
         parser.error(f"motor id {args.motor_id} is not on {args.robot_model} "
                      f"(its motors: {format_ids(VARIANT_IDS[args.robot_model])})")
-    if MOTOR_BY_ID[args.motor_id].model_name not in CONTROL_GAINS_BY_JOINT:
-        parser.error(f"motor id {args.motor_id} ({MOTOR_BY_ID[args.motor_id].model_name}) has no entry in CONTROL_GAINS_BY_JOINT; add one to robonex-common first")
+    if args.motor_id not in CONTROL_GAINS_BY_ID:
+        parser.error(f"motor id {args.motor_id} ({JOINT_MAP[args.motor_id]}) has no entry in CONTROL_GAINS_BY_ID; add one to robot_defs first")
     for name in ("amplitude", "duration", "hold", "period", "f0", "f1", "rate", "gain_scale"):
         value = getattr(args, name)
         if not math.isfinite(value) or value <= 0.0:
@@ -141,7 +135,9 @@ def run(args):
         print(f"Refused: {blocked}")
         return 1
     spec = MOTOR_BY_ID[mid]
-    kp_full, kd_full = CONTROL_GAINS_BY_JOINT[spec.model_name]
+    profile = robot_model(args.robot_model)
+    joint_name = profile.names_by_id[mid]
+    kp_full, kd_full = CONTROL_GAINS_BY_ID[mid]
     kp, kd = kp_full * args.gain_scale, kd_full * args.gain_scale
     step_torque = kp * args.amplitude
     limit = CONTINUOUS_TORQUE[spec.motor_model]
@@ -151,9 +147,9 @@ def run(args):
             f"{spec.motor_model.upper()} continuous {limit:g} N·m; lower --amplitude or --gain-scale"
         )
     model_limits = dict(MOTOR_LIMITS_BY_ID)
-    model_limits.update(robot_model(LEG_PROFILE[args.robot_model]).joint_limits_by_id())
+    model_limits.update(profile.joint_limits_by_id())
     limits = safe_limits([mid], LIMIT_MARGIN_RAD, model_limits)
-    print(f"\nSystem-identification probe: ONE motor, ID {mid} ({JOINT_MAP[mid]}, {spec.model_name}).")
+    print(f"\nSystem-identification probe: ONE motor, ID {mid} ({JOINT_MAP[mid]}, {joint_name}).")
     print(f"  profile {args.profile}, amplitude {args.amplitude:.3f} rad ({math.degrees(args.amplitude):.1f} deg) "
           f"around the position at enable, {args.duration:.1f} s, {args.rate:.0f} Hz, kp {kp:g} kd {kd:g}")
     print(f"  worst-case PD torque demand {step_torque:.1f} N·m (continuous rating {limit:g} N·m)")
@@ -168,7 +164,6 @@ def run(args):
     rows = []
     status = "completed"
     try:
-        require_robot_model(args.robot_model, identity_path())
         motion_gate([mid], args.allow_placeholder_limits)
         input("Press Enter to enable the motor and start, or Ctrl-C to cancel: ")
         check_foreign_traffic([mid], DEFAULT_INTERFACE, allow=args.allow_foreign_readers)
@@ -232,7 +227,7 @@ def run(args):
                                  "fault", "rx_kernel_time", "new_frame"])
                 writer.writerows(rows)
             meta = {key: (str(value) if isinstance(value, Path) else value) for key, value in vars(args).items()}
-            meta.update({"joint": spec.model_name, "kp": kp, "kd": kd, "status": status, "rows": len(rows)})
+            meta.update({"joint": joint_name, "kp": kp, "kd": kd, "status": status, "rows": len(rows)})
             args.output.with_name(args.output.stem + "_meta.json").write_text(json.dumps(meta, indent=2) + "\n")
             print(f"Wrote {len(rows)} rows to {args.output}")
     return 0 if status == "completed" else 1

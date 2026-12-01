@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from robonex_common.limits import action_normalization
+from robot_defs.robot import action_normalization
 
 
 ROOT = Path(__file__).resolve().parents[1]

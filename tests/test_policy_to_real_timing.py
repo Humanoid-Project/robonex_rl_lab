@@ -70,6 +70,23 @@ def load_module(name, path):
     return module
 
 
+def _removed_identity_check(*args, **kwargs):
+    raise AssertionError("the robot identity check was removed with robonex-sdk-python 3")
+
+
+def load_baseline(name, path):
+    import safety
+
+    added = not hasattr(safety, "require_robot_model")
+    if added:
+        safety.require_robot_model = _removed_identity_check
+    try:
+        return load_module(name, path)
+    finally:
+        if added:
+            del safety.require_robot_model
+
+
 @pytest.fixture(scope="module")
 def modules(tmp_path_factory):
     try:
@@ -83,15 +100,16 @@ def modules(tmp_path_factory):
     base_dir.mkdir(parents=True)
     base_path = base_dir / "policy_to_real_baseline.py"
     base_path.write_text(source)
-    return load_module("policy_to_real_baseline", base_path), load_module("policy_to_real_new", POLICY_TO_REAL)
+    return load_baseline("policy_to_real_baseline", base_path), load_module("policy_to_real_new", POLICY_TO_REAL)
 
 
 def make_contract():
-    from robonex_common.models import robot_model
-    from robonex_common.policy import POLICY_JOINT_ORDER, PolicyContract, action_normalization
+    from robot_defs.robot import robot_model
+    from robot_defs.contract import PolicyContract
+    from robot_defs.robot import action_normalization
 
     roll = robot_model("ver2_edu").foot_roll
-    joint_order = list(POLICY_JOINT_ORDER)
+    joint_order = list(robot_model("ver2_edu").policy_joint_order)
     offsets, scales, clips = action_normalization(model="ver2_edu")
     return PolicyContract.from_dict({
         "schema_version": 3,
@@ -232,9 +250,10 @@ class FakeImuDriver:
 
 def run_loop(module, contract, telemetry_path, duration=3.0):
     import safety
-    from robonex_common.joints import JOINT_BY_ID, JOINT_BY_MODEL_NAME
-    from robonex_common.models import robot_model
-    from robonex_common.motors import RATED_TORQUE
+    from robonex_sdk_py.robot.joints import JOINT_BY_ID
+    from robonex_can import motor_ids_by_name
+    from robot_defs.robot import robot_model
+    from robonex_sdk_py.robstride.specs import RATED_TORQUE
 
     clock = FakeClock()
     real_time = module.time
@@ -244,8 +263,8 @@ def run_loop(module, contract, telemetry_path, duration=3.0):
         runner = module.PolicyRunner(Path("policy.onnx"), contract)
         session = FakeSession.instances[-1]
         control_log = []
-        motor_ids = [JOINT_BY_MODEL_NAME[name].motor_id for name in contract.joint_order]
-        starts = {JOINT_BY_MODEL_NAME[name].motor_id: float(contract.action_offsets[i])
+        motor_ids = [motor_ids_by_name("ver2_edu")[name] for name in contract.joint_order]
+        starts = {motor_ids_by_name("ver2_edu")[name]: float(contract.action_offsets[i])
                   for i, name in enumerate(contract.joint_order)}
         motors = {mid: FakeMotor(mid, starts[mid], control_log, safety.MODE_RUNNING) for mid in motor_ids}
         joints = FakeJoints(motors, clock)
@@ -519,7 +538,6 @@ def run_deploy_until_enable(module, monkeypatch, driver_class, telemetry):
         raise ReachedEnable()
 
     monkeypatch.setattr(module, "verify_common_source", lambda contract: None)
-    monkeypatch.setattr(module, "require_robot_model", lambda name: None)
     monkeypatch.setattr(module, "check_foreign_traffic", lambda ids, interface, allow=False: [])
     monkeypatch.setattr(module, "open_hardware", lambda ids, interface, host_id: ({}, {}, {}))
     monkeypatch.setattr(module, "stop_idle_motors", lambda buses, ids, host_id: [])
@@ -576,12 +594,12 @@ def test_missing_timing_fields(modules):
 def test_timing_report_stop_only_csv(modules, timing_report, tmp_path, capsys):
     _, new = modules
     contract = make_contract()
-    from robonex_common.joints import JOINT_BY_MODEL_NAME
+    from robonex_can import motor_ids_by_name
     import safety
 
     motors = {}
     for name in contract.joint_order:
-        motor_id = JOINT_BY_MODEL_NAME[name].motor_id
+        motor_id = motor_ids_by_name("ver2_edu")[name]
         motors[motor_id] = FakeMotor(motor_id, 0.0, [], safety.MODE_RUNNING)
     path = tmp_path / "stop_only_live_telemetry.csv"
     recorder = new.TelemetryRecorder(path, contract, motors)

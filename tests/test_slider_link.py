@@ -213,9 +213,6 @@ def test_track_hardware_fault_still_stops(monkeypatch, capsys):
 
 
 def test_run_restarts_after_a_stop_instead_of_exiting(tmp_path, monkeypatch, capsys):
-    path = tmp_path / "robot_model"
-    path.write_text("ver2_edu\n")
-    monkeypatch.setenv(bench.ROBOT_IDENTITY_ENV, str(path))
     args = mujoco_to_real.parse_args(["--remote", "127.0.0.1"])
 
     class FakeReceiver:
@@ -255,13 +252,16 @@ def test_wait_for_restart_needs_a_terminal(monkeypatch):
 
 
 def test_sender_args():
-    args = slider_sender.parse_args(["--robot-host", "orin", "--robot", "edu"])
-    assert args.variant == "ver2" and args.rate == 50.0
+    args = slider_sender.parse_args(["--robot-host", "orin"])
+    assert args.variant == "ver3" and args.rate == 50.0
     with pytest.raises(SystemExit):
-        slider_sender.parse_args(["--robot-host", "orin", "--robot", "edu", "--rate", "1000"])
+        slider_sender.parse_args(["--robot-host", "orin", "--rate", "1000"])
+    assert slider_sender.parse_args(["--robot-host", "orin", "--robot", "ver3"]).robot_host == "orin"
+    with pytest.raises(SystemExit):
+        slider_sender.parse_args(["--robot-host", "orin", "--robot", "edu"])
 
 
 def test_remote_dry_run_opens_nothing(monkeypatch, capsys):
     monkeypatch.setattr(mujoco_to_real, "TargetReceiver", lambda *a, **k: pytest.fail("socket opened"))
-    assert mujoco_to_real.main(["--dry-run", "--robot", "edu", "--remote", "127.0.0.1"]) == 0
+    assert mujoco_to_real.main(["--dry-run", "--remote", "127.0.0.1"]) == 0
     assert "slider_sender.py on 127.0.0.1" in capsys.readouterr().out

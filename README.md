@@ -6,17 +6,14 @@
 cd ~/humanoid_project
 git clone https://github.com/Humanoid-Project/robonex-deploy.git
 git clone https://github.com/Humanoid-Project/robonex-description.git
-git clone https://github.com/Humanoid-Project/imu-n100-test.git
+git clone --branch v2.8.0 https://github.com/Humanoid-Project/robonex-common.git
 cd robonex-deploy
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-
-# Robot identity: the model physically attached (ver2; ver2_edu is read as ver2); every motor-enabling script checks it
-mkdir -p ~/.config/robonex && echo ver2 > ~/.config/robonex/robot_model
 ```
 
-`robonex-common` is pinned in `requirements.txt` — see [`robonex-common/setup/SETUP.md`](https://github.com/Humanoid-Project/robonex-common/blob/main/setup/SETUP.md).
+`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.2.1/README.md). The `robonex-common` checkout (sibling or `ROBONEX_COMMON_ROOT`) is only hashed against the manifest's `common_sha256`, never imported.
 
 <br>
 
@@ -28,6 +25,13 @@ robonex-deploy/
 ├── policies/
 ├── scripts/
 │   ├── robonex_can.py
+│   ├── robot_defs/
+│   │   ├── robot.py
+│   │   ├── ver2.py
+│   │   ├── ver3.py
+│   │   ├── contract.py
+│   │   ├── runtime.py
+│   │   └── paths.py
 │   ├── analysis/
 │   │   ├── scenario_metrics.py
 │   │   └── timing_report.py
@@ -44,8 +48,6 @@ robonex-deploy/
 │   │   ├── slider_sender.py
 │   │   └── real_to_mujoco.py
 │   └── policy_test/
-│       ├── CMakeLists.txt
-│       ├── n100_binding.cpp
 │       ├── print_policy_values.py
 │       └── print_policy_action.py
 └── requirements.txt
@@ -57,7 +59,7 @@ robonex-deploy/
 
 ### `isaac_to_mujoco.py`
 
-The scene's actuators may be torque motors or position servos: the PD (robonex-common kp/kd per joint, torque clipped to the actuator's effort) is computed explicitly at every physics step for the 12 policy joints and, on ver3, the 12 held arm/neck joints (an old position-servo scene integrated its damping implicitly, so traces differ slightly, under 1 deg over 60 s). Scene paths are tried as given, then through a local robonex-description `robots/legacy_paths.yaml` if one exists (it is not on GitHub); the model bundle hash must still match, so a policy exported against the old layout is refused on the new one until it is re-exported. The bench tools load the free-base scene (new `robots/<v>_description/mjcf/` layout first, then the old fixed scene) and weld the base in memory at 1.6 m (free joint and keyframes removed), as the old fixed scenes did.
+The scene's actuators may be torque motors or position servos: the PD (`robot_defs` kp/kd per motor ID, torque clipped to the actuator's effort) is computed explicitly at every physics step for the 12 policy joints and, on ver3, the 12 held arm/neck joints (an old position-servo scene integrated its damping implicitly, so traces differ slightly, under 1 deg over 60 s). Scene paths are tried as given, then through a local robonex-description `robots/legacy_paths.yaml` if one exists (it is not on GitHub); the model bundle hash must still match, so a policy exported against the old layout is refused on the new one until it is re-exported. The bench tools load the free-base scene (new `robots/<v>_description/mjcf/` layout first, then the old fixed scene) and weld the base in memory at 1.6 m (free joint and keyframes removed), as the old fixed scenes did.
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
@@ -71,7 +73,7 @@ The scene's actuators may be torque motors or position servos: the PD (robonex-c
 | - | `--slew-limit` | Off | Pass targets through the deploy slew limiter (6 rad/s, 120 rad/s²) |
 | - | `--joint-friction` | Model value | Coulomb friction on the 12 motor joints by model, RS02 then RS03 (N·m) |
 | - | `--match-isaac` | Off | Robot-robot collisions off and passive-joint damping 0, as in the Isaac model |
-| - | `--hip-yaw-kp` | robonex-common | Hip-yaw position gain override (diagnostic) |
+| - | `--hip-yaw-kp` | `robot_defs` | Hip-yaw position gain override (diagnostic) |
 | - | `--hip-yaw-backlash` | - | Hip-yaw free play in rad, no torque inside it (diagnostic) |
 
 ```bash
@@ -106,7 +108,7 @@ python3 scripts/sim_to_sim/isaac_to_mujoco.py \
 ```
 
 The required schema-2 manifest verifies the policy file, MuJoCo XML/mesh bundle, action
-contract, and `robonex-common` runtime source before simulation starts.
+contract, and the `robonex-common` checkout source before simulation starts.
 
 <br>
 
@@ -166,9 +168,8 @@ Drives ONE motor of a hung robot around its current position and logs feedback a
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
-| - | `--motor-id` | `Required` | The single motor to move; must be on `--robot-model` |
+| - | `--motor-id` | `Required` | The single `ver3` motor to move |
 | - | `--profile` | `Required` | `step` (latency), `triangle` (hysteresis), `chirp` (frequency response) |
-| - | `--robot-model` | `Required` | `ver2` (`edu` / `ver2_edu` accepted); must match the robot identity |
 | - | `--amplitude` | `0.05` | rad, at most 0.15 |
 | - | `--duration` | `20.0` | s, at most 120 |
 | - | `--hold` | `1.0` | step: seconds per level |
@@ -180,10 +181,10 @@ Drives ONE motor of a hung robot around its current position and logs feedback a
 
 ```bash
 # Example
-python3 scripts/sysid/joint_probe.py --motor-id 1 --robot-model ver2 --profile step --amplitude 0.05
-python3 scripts/sysid/joint_probe.py --motor-id 1 --robot-model ver2 --profile triangle --amplitude 0.05 --period 10 --duration 30
-python3 scripts/sysid/joint_probe.py --motor-id 1 --robot-model ver2 --profile chirp --amplitude 0.03 --f0 0.2 --f1 5 --duration 40
-python3 scripts/sysid/joint_probe.py --motor-id 27 --robot-model ver2 --profile step --amplitude 0.05 --allow-placeholder-limits
+python3 scripts/sysid/joint_probe.py --motor-id 1 --profile step --amplitude 0.05
+python3 scripts/sysid/joint_probe.py --motor-id 1 --profile triangle --amplitude 0.05 --period 10 --duration 30
+python3 scripts/sysid/joint_probe.py --motor-id 1 --profile chirp --amplitude 0.03 --f0 0.2 --f1 5 --duration 40
+python3 scripts/sysid/joint_probe.py --motor-id 27 --profile step --amplitude 0.05 --allow-placeholder-limits
 ```
 
 <br>
@@ -205,7 +206,7 @@ python3 scripts/sysid/analyze_probe.py results/sysid/*_id1_*.csv --output /tmp/p
 
 ## sim-to-real
 
-The variant comes from `~/.config/robonex/robot_model`; CAN channels from `~/.config/robonex/bus_map.json` (default below).
+The variant is always `ver3`; CAN channels from `~/.config/robonex/bus_map.json` (default below).
 
 | ID | Joint | Group | Model | Default CAN |
 | --- | --- | --- | --- | --- |
@@ -216,14 +217,13 @@ The variant comes from `~/.config/robonex/robot_model`; CAN channels from `~/.co
 | `21`–`25` | `right_shoulder_pitch`, `right_shoulder_roll`, `right_shoulder_yaw`, `right_elbow`, `right_wrist_yaw` | `right_arm` | rs02, rs10p, rs00, rs00, rs05 | `can3` |
 | `26`–`27` | `neck_yaw`, `neck_pitch` (`28` reserved) | `head` | rs05 | `can4` |
 
-Robot models `ver2` and `ver3` (same IDs; ver3 uses `left_`/`right_` names and `wrist_roll`); an identity file that still says `ver2_edu` is read as `ver2`. Every arm and head limit (`16`–`27`) is unmeasured in robonex-common (CAD contact edges for 17–19, 22–24, 27; placeholders for the rest); a tool that enables any of them needs `--allow-placeholder-limits`, and RS10P 17 / 22 are refused (stop and parameter-read frames only). PLACEHOLDER gains: head kp 20 / kd 1, arm kp 40 / kd 2, wrist kp 10 / kd 0.5. The bench tools turn torque-motor actuators of the fixed scene into position servos at load (sliders are joint angles) and refuse any other actuator type. Motors without a MuJoCo actuator (ver2 scene: `16`–`27`) show `not in sim`.
+Hardware tools drive `ver3` only (`left_`/`right_` names and `wrist_roll`); Ver.2 is not deployed with robonex-sdk-python 3. Every arm and head limit (`16`–`27`) is unmeasured (CAD contact edges for 17–19, 22–24, 27; placeholders for the rest); a tool that enables any of them needs `--allow-placeholder-limits`, and RS10P 17 / 22 are refused (stop and parameter-read frames only). PLACEHOLDER gains: head kp 20 / kd 1, arm kp 40 / kd 2, wrist kp 10 / kd 0.5. The bench tools turn torque-motor actuators of the fixed scene into position servos at load (sliders are joint angles) and refuse any other actuator type. Motors without a MuJoCo actuator show `not in sim`.
 
 ### `mujoco_to_real.py`
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
 | - | `--motor-id` | `legs` (`1`–`12`) | IDs, groups (`left_leg`, `right_leg`, `head`, `left_arm`, `right_arm`, `legs`, `arms`, `all`) or joint names (`left_knee_pitch`); `not in sim` motors are moved to zero and held |
-| - | `--robot` | Identity file | `ver2` (or `edu` / `ver2_edu`); `pro` / `max` are refused before any bus opens; must match the identity file |
 | - | `--remote` | - | Host running `slider_sender.py`; no viewer here, slider targets come over UDP port `47021` |
 | - | `--dry-run` | Off | Print variant, buses and the per-motor kp/kd/limit table, then exit; no CAN bus is opened |
 
@@ -253,7 +253,7 @@ Runs the MuJoCo Control sliders on a computer with a display and sends them to `
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
 | - | `--robot-host` | `Required` | Robot computer running `mujoco_to_real.py --remote <this computer>` |
-| - | `--robot` | `Required` | `ver2` (or `edu` / `ver2_edu`); `pro` / `max` are refused; must match the robot identity file |
+| - | `--robot` | `ver3` | Robot variant; only `ver3` |
 | - | `--rate` | `50` | Send rate in Hz (10–200) |
 
 ```bash
@@ -261,7 +261,7 @@ Runs the MuJoCo Control sliders on a computer with a display and sends them to `
 cd ~/humanoid_project/robonex-deploy
 source .venv/bin/activate
 
-python3 scripts/sim_to_real/slider_sender.py --robot-host <jetson-ip> --robot edu
+python3 scripts/sim_to_real/slider_sender.py --robot-host <jetson-ip>
 ```
 
 <br>
@@ -271,7 +271,6 @@ python3 scripts/sim_to_real/slider_sender.py --robot-host <jetson-ip> --robot ed
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
 | - | `--motor-id` | `legs` (`1`–`12`) | Same selection as `mujoco_to_real.py`; `not in sim` motors are read and printed only |
-| - | `--robot` | Identity file | `ver2` (or `edu` / `ver2_edu`); `pro` / `max` are refused; must match the identity file, sets the variant when there is none |
 | - | `--once` | Off | Read once, print one table, exit; no viewer, no stop frame |
 
 ```bash
@@ -282,11 +281,7 @@ python3 scripts/sim_to_real/real_to_mujoco.py --motor-id head
 
 python3 scripts/sim_to_real/real_to_mujoco.py --once
 python3 scripts/sim_to_real/real_to_mujoco.py --once --motor-id all
-
-# Without an identity file
-python3 scripts/sim_to_real/real_to_mujoco.py --robot edu
-python3 scripts/sim_to_real/real_to_mujoco.py --robot ver2 --motor-id arms
-python3 scripts/sim_to_real/real_to_mujoco.py --robot ver2 --once --motor-id head
+python3 scripts/sim_to_real/real_to_mujoco.py --motor-id arms
 ```
 
 <br>
@@ -354,13 +349,6 @@ python3 scripts/policy_test/policy_to_real.py \
 | `*_meta.json` | Policy identity, settings, saved motor parameters (`limit_torque`, `limit_cur`, `vbus`, `run_mode`, `zero_sta`), git state, CAN and IMU counters; `end` holds the exit reason, approach errors, shutdown report and run statistics |
 
 <br>
-
-```bash
-# Example
-cd ~/humanoid_project/robonex-deploy/scripts/policy_test
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-```
 
 ### `print_policy_values.py`
 

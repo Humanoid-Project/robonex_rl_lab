@@ -10,12 +10,10 @@ import math
 import os
 import platform
 import select
-import shutil
 import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import termios
 import threading
 import time
@@ -42,14 +40,11 @@ except ImportError as error:
     raise SystemExit(f"Missing required package: {error}")
 
 try:
-    import n100
+    from robonex_sdk_py.sensors import n100
 except ImportError as error:
     raise SystemExit(
         f"N100 IMU extension not importable: {error}\n"
-        "Build it first:\n"
-        f"  cd {THIS_FILE.parent}\n"
-        "  cmake -S . -B build -DCMAKE_BUILD_TYPE=Release\n"
-        "  cmake --build build -j"
+        "Install the pinned robonex-sdk-python (requirements.txt) into this venv"
     )
 
 from robonex_can import (
@@ -64,14 +59,10 @@ from robonex_can import (
     joint_names_by_id,
     motor_ids_by_name,
 )
-import robonex_common
-from robonex_common.imu import DEFAULT_IMU_BAUDRATE, DEFAULT_IMU_PORT, MOUNT_ROLL_DEG
-from robonex_common.joints import ALL_MOTORS, CHANNEL_MOTOR_IDS, JOINT_BY_MODEL_NAME, JOINT_BY_ID, MOTOR_BY_ID
-from robonex_common.models import robot_model
-from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
-from robonex_common.motors import MOTOR_CONTROL_KD, MOTOR_CONTROL_KP, RATED_TORQUE
-from robonex_common.policy import PolicyContract, python_source_sha256
-from robonex_common.protocol import (
+from robonex_sdk_py.robot.joints import ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID, motor_ids_by_channel
+from robonex_sdk_py.robstride.specs import RATED_TORQUE
+from robonex_sdk_py.sensors.imu import DEFAULT_IMU_BAUDRATE, DEFAULT_IMU_PORT, MOUNT_ROLL_DEG
+from robonex_sdk_py.robstride.protocol import (
     COMM_OPERATION,
     CURRENT_LIMIT_INDEX,
     MECHANICAL_VELOCITY_INDEX,
@@ -81,7 +72,10 @@ from robonex_common.protocol import (
     ZERO_STATUS_INDEX,
     parse_arbitration_id,
 )
-from robonex_common.runtime import (
+from robot_defs.contract import PolicyContract, common_source_sha256, python_source_sha256
+from robot_defs.paths import DESCRIPTION_REPO_NAMES, common_root, git_commit, resolve_repo
+from robot_defs.robot import CONTROL_GAINS_BY_ID, robot_model
+from robot_defs.runtime import (
     OBSERVATION_TERM_SIZES,
     ActionPipeline,
     ObservationHistory,
@@ -101,7 +95,6 @@ from safety import (
     hold_start_blocks,
     inspect_zero_positions,
     open_hardware,
-    require_robot_model,
     roll_pairs_for,
     runtime_safety_reason,
     shutdown_report_lines,
@@ -139,7 +132,9 @@ class TeeStream:
         return getattr(self.terminal, name)
 
 
-HOLD_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.model_name == "neck_pitch_joint")
+CHANNEL_MOTOR_IDS = motor_ids_by_channel()
+HARDWARE_ROBOT_MODEL = "ver3"
+HOLD_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.hardware_name == "neck_pitch")
 AUX_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.motor_id not in JOINT_BY_ID)
 
 
@@ -170,13 +165,13 @@ def resolve_gains(scale, ankle_scale=1.0):
     """
     kp_by_motor = {}
     kd_by_motor = {}
-    for name, spec in JOINT_BY_MODEL_NAME.items():
-        kp, kd = CONTROL_GAINS_BY_JOINT.get(name, (MOTOR_CONTROL_KP, MOTOR_CONTROL_KD))
-        factor = scale * (ankle_scale if "ankle" in name else 1.0)
-        kp_by_motor[spec.motor_id] = kp * factor
-        kd_by_motor[spec.motor_id] = kd * factor
+    for motor_id, spec in JOINT_BY_ID.items():
+        kp, kd = CONTROL_GAINS_BY_ID[motor_id]
+        factor = scale * (ankle_scale if "ankle" in spec.hardware_name else 1.0)
+        kp_by_motor[motor_id] = kp * factor
+        kd_by_motor[motor_id] = kd * factor
     for spec in AUX_MOTORS:
-        kp, kd = CONTROL_GAINS_BY_JOINT.get(spec.model_name, (MOTOR_CONTROL_KP, MOTOR_CONTROL_KD))
+        kp, kd = CONTROL_GAINS_BY_ID[spec.motor_id]
         kp_by_motor[spec.motor_id] = kp
         kd_by_motor[spec.motor_id] = kd
     return kp_by_motor, kd_by_motor
@@ -730,17 +725,18 @@ def imu_driver_stats(imu):
 def host_snapshot(channels):
     repos = {"deploy": git_state(THIS_FILE.parents[2])}
     try:
-        distribution = metadata.distribution("robonex-common")
+        distribution = metadata.distribution("robonex-sdk-python")
         direct_url = json.loads(distribution.read_text("direct_url.json") or "{}")
-        repos["common"] = {"version": distribution.version, "direct_url": direct_url}
+        repos["sdk"] = {"version": distribution.version, "direct_url": direct_url}
         if direct_url.get("dir_info", {}).get("editable") and direct_url.get("url", "").startswith("file://"):
-            repos["common"]["git"] = git_state(Path(unquote(urlparse(direct_url["url"]).path)))
-    except metadata.PackageNotFoundError:
-        repos["common"] = git_state(Path(robonex_common.__file__).resolve().parents[2])
+            repos["sdk"]["git"] = git_state(Path(unquote(urlparse(direct_url["url"]).path)))
+    except Exception as error:
+        repos["sdk"] = {"error": str(error)}
+    try:
+        repos["common"] = git_state(common_root(anchors=(THIS_FILE,)))
     except Exception as error:
         repos["common"] = {"error": str(error)}
     try:
-        from robonex_common.paths import DESCRIPTION_REPO_NAMES, resolve_repo
         repos["description"] = git_state(resolve_repo(DESCRIPTION_REPO_NAMES, anchors=(THIS_FILE,)))
     except Exception as error:
         repos["description"] = {"error": str(error)}
@@ -1399,29 +1395,36 @@ def resolve_contract(policy_path):
     return contract
 
 
-def installed_common_commit():
+def checkout_commit(path):
     try:
-        text = metadata.distribution("robonex-common").read_text("direct_url.json")
-    except metadata.PackageNotFoundError:
+        return git_commit(path)
+    except (OSError, subprocess.CalledProcessError):
         return None
-    return json.loads(text).get("vcs_info", {}).get("commit_id") if text else None
 
 
 def verify_common_source(contract):
-    # Verify the robonex_common that is actually imported (the .venv install), not a sibling checkout.
-    package = Path(robonex_common.__file__).parent
-    with tempfile.TemporaryDirectory() as tmp:
-        # The manifest hashed the files as src/robonex_common/*.py; pip installs them without src/.
-        shutil.copytree(package, Path(tmp, "src", "robonex_common"), ignore=shutil.ignore_patterns("__pycache__"))
-        actual_sha256 = python_source_sha256(tmp, ("src/robonex_common",))
+    try:
+        checkout = common_root(anchors=(THIS_FILE,))
+        actual_sha256 = common_source_sha256(checkout)
+    except (FileNotFoundError, ValueError) as error:
+        raise RuntimeError(f"cannot hash the robonex-common checkout the policy was trained with: {error}") from None
     if actual_sha256 != contract.common_sha256:
         raise RuntimeError(
-            f"installed robonex-common differs from the policy's training source: "
-            f"manifest={contract.common_sha256}, installed={actual_sha256} ({package})"
+            f"robonex-common checkout differs from the policy's training source: "
+            f"manifest={contract.common_sha256}, checkout={actual_sha256} ({checkout})"
         )
     print(
         f"Common      : source matches the manifest  "
-        f"(installed commit {installed_common_commit() or 'unknown'}, manifest commit {contract.common_commit})"
+        f"(checkout {checkout} commit {checkout_commit(checkout) or 'unknown'}, manifest commit {contract.common_commit})"
+    )
+
+
+def hardware_model_refusal(contract):
+    if contract.robot_model == HARDWARE_ROBOT_MODEL:
+        return None
+    return (
+        f"robot_model {contract.robot_model} is not deployed on the robot: robonex-deploy on robonex-sdk-python 3 "
+        f"drives only {HARDWARE_ROBOT_MODEL} (Ver.2 policies are not deployed with SDK 3). No CAN bus was opened"
     )
 
 
@@ -1470,10 +1473,10 @@ def format_held_lines(contract, motors, commands):
         position = motor.last_position
         command = commands.get(motor_id)
         if position is None or command is None:
-            lines.append(f"  {motor_id:>3}  {names.get(motor_id, MOTOR_BY_ID[motor_id].model_name):<20}  held at 0  (no feedback)")
+            lines.append(f"  {motor_id:>3}  {names.get(motor_id, MOTOR_BY_ID[motor_id].hardware_name):<20}  held at 0  (no feedback)")
             continue
         lines.append(
-            f"  {motor_id:>3}  {names.get(motor_id, MOTOR_BY_ID[motor_id].model_name):<20}  "
+            f"  {motor_id:>3}  {names.get(motor_id, MOTOR_BY_ID[motor_id].hardware_name):<20}  "
             f"{math.degrees(position):+8.2f}d  {math.degrees(command):+8.2f}d  "
             f"{math.degrees(position - command):+7.2f}d  {motor.last_velocity:+8.3f}  "
             f"{motor.last_torque:+7.2f}        {motor.last_temp:5.1f}C  (held)"
@@ -2334,7 +2337,6 @@ def start_deltas_deg(values, reference):
 def run_deploy(policy_path, contract, args):
     notes = []
     verify_common_source(contract)
-    require_robot_model(contract.robot_model)
     runner = PolicyRunner(policy_path, contract)
     runner.velocity_command[:] = (args.vx, args.vy, args.wz)
     imu = ImuSource(SETTINGS, notes)
@@ -2413,7 +2415,7 @@ def run_deploy(policy_path, contract, args):
             if missing_fields:
                 raise RuntimeError(
                     f"IMU sample lacks the timing fields {missing_fields} that --telemetry records; "
-                    "motors will not be enabled. Rebuild the n100 binding or run without --telemetry"
+                    "motors will not be enabled. Update robonex-sdk-python or run without --telemetry"
                 )
             telemetry = TelemetryRecorder(args.telemetry, contract, motors, hubs=hubs,
                                           gravity_bc=getattr(args, "gravity_bc", False),
@@ -2850,7 +2852,7 @@ def parse_args(argv=None):
         help=(
             f"Also enable the neck motor (ID {', '.join(str(spec.motor_id) for spec in HOLD_MOTORS)}) "
             "with fixed gains (kp 20, kd 1, not scaled by --gain-scale), move it "
-            "slowly to 0 rad with the legs and hold it there for the whole run (not a policy joint; robonex-common's "
+            "slowly to 0 rad with the legs and hold it there for the whole run (not a policy joint; the SDK's "
             "neck pitch limit). ver3 policies always hold the arms and neck, so this flag is refused there. "
             "Default: the neck is not opened and no frame is sent to it"
         ),
@@ -2934,6 +2936,10 @@ def run(args):
     except (FileNotFoundError, ValueError) as error:
         print(f"Policy error: {error}")
         return 1
+    refusal = hardware_model_refusal(contract)
+    if refusal:
+        print(f"Policy error: {refusal}")
+        return 1
     if getattr(args, "gravity_bc", False):
         reason = gravity_bc_reason(contract)
         if reason:
@@ -2951,28 +2957,8 @@ def run(args):
         return 1
 
 
-ZERO_HEAD_MIN_COMMON = (2, 5, 0)
-
-
-def zero_head_refusal(common_version):
-    try:
-        version = tuple(int(part) for part in common_version.split(".")[:3])
-    except (AttributeError, ValueError):
-        version = ()
-    if version >= ZERO_HEAD_MIN_COMMON:
-        return None
-    return (
-        f"--zero-head is refused with robonex-common {common_version}: before 2.5.0 the neck pitch name maps to "
-        "CAN ID 26, which is the neck yaw motor on the robot. Install robonex-common >= 2.5.0 first"
-    )
-
-
 def main(argv=None):
     args = parse_args(argv)
-    if args.zero_head:
-        refusal = zero_head_refusal(robonex_common.__version__)
-        if refusal:
-            raise SystemExit(refusal)
     global SETTINGS, ENABLE_KP, ENABLE_KD
     SETTINGS = replace(SETTINGS, gain_scale=args.gain_scale, ankle_gain_scale=args.ankle_gain_scale,
                        hold_head=args.zero_head)

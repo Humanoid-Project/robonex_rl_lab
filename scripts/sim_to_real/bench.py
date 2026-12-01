@@ -5,31 +5,16 @@ from pathlib import Path
 import time
 
 import can
-from robonex_common.actuators import CONTROL_GAINS_BY_JOINT
-from robonex_common.buses import bus_map_path
-from robonex_common.identity import ROBOT_IDENTITY_ENV, ROBOT_IDENTITY_FILE, identity_path, read_identity
-from robonex_common.joints import (
-    ACTUATED_JOINTS,
-    ALL_MOTORS,
-    LEGACY_VARIANT_NAMES,
-    MOTOR_BY_ID,
-    VARIANT_MOTOR_IDS,
-    canonical_variant,
-)
-from robonex_common.limits import (
-    PLACEHOLDER_CONSENT_FLAG,
-    PlaceholderLimitError,
-    limit_status,
-    placeholder_motor_ids,
-    require_placeholder_consent,
-)
-from robonex_common.models import VER3_MODELS
-from robonex_common.motors import MOTOR_SPECS
+from robonex_sdk_py.robot.buses import bus_map_path
+from robonex_sdk_py.robot.joints import ACTUATED_JOINTS, ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID
+from robonex_sdk_py.robstride.specs import MOTOR_SPECS
 
-VARIANT_IDS = {**VARIANT_MOTOR_IDS, **{name: tuple(model.motor_ids) for name, model in VER3_MODELS.items()}}
-ROBOT_VARIANTS = {**{name: name for name in VARIANT_IDS}, "edu": "ver2", **LEGACY_VARIANT_NAMES}
-RETIRED_ROBOT_MODELS = ("ver2_pro", "ver2_max", "pro", "max")
-RETIRED_NOTE = "retired: the Ver.2 robot is now one model, ver2"
+from robot_defs.robot import CONTROL_GAINS_BY_ID, VER3, VER3_MODELS
+
+VARIANT_IDS = {name: tuple(model.motor_ids) for name, model in VER3_MODELS.items()}
+ROBOT_VARIANTS = {name: name for name in VARIANT_IDS}
+VER2_NAMES = ("ver2", "ver2_edu", "edu", "ver2_pro", "ver2_max", "pro", "max")
+VER2_NOTE = "not driven by robonex-deploy on robonex-sdk-python 3 (one robot generation per SDK major; Ver.3 only)"
 LEG_MOTOR_IDS = tuple(joint.motor_id for joint in ACTUATED_JOINTS)
 GROUP_ORDER = ("left_leg", "right_leg", "head", "left_arm", "right_arm")
 GROUP_ALIASES = {
@@ -38,55 +23,60 @@ GROUP_ALIASES = {
     "arms": ("left_arm", "right_arm"),
 }
 MOTOR_BY_NAME = {
-    name: joint
-    for joint in ALL_MOTORS
-    for name in (joint.hardware_name, joint.model_name, joint.model_name.removesuffix("_joint"))
-}
-MOTOR_BY_NAME.update({
     name: MOTOR_BY_ID[motor_id]
     for model in VER3_MODELS.values()
     for motor_id, joint_name in model.names_by_id.items()
     for name in (joint_name, joint_name.removesuffix("_joint"))
-})
+}
+MOTOR_BY_NAME.update({joint.hardware_name: joint for joint in ALL_MOTORS})
 SYS_NET = Path("/sys/class/net")
 CAN_BITRATE = 1000000
 FOREIGN_TRAFFIC_WAIT_S = 0.5
 FOREIGN_HAND_CHECK = "ps -eo pid,lstart,tty,args | grep -E 'python|candump|cansend' | grep -v grep"
+PLACEHOLDER_LIMIT_MOTOR_IDS = tuple(sorted(motor_id for motor_id in MOTOR_BY_ID if motor_id not in JOINT_BY_ID))
+CAD_LIMIT_MOTOR_IDS = (17, 18, 19, 22, 23, 24, 27)
+PLACEHOLDER_CONSENT_FLAG = "--allow-placeholder-limits"
 
 
-def attached_robot_model(path=None):
-    return read_identity(path)
+class PlaceholderLimitError(ValueError):
+    pass
+
+
+def limit_status(motor_id):
+    if motor_id in CAD_LIMIT_MOTOR_IDS:
+        return "cad"
+    if motor_id in PLACEHOLDER_LIMIT_MOTOR_IDS:
+        return "placeholder"
+    if motor_id in JOINT_BY_ID:
+        return "measured"
+    raise ValueError(f"motor ID {motor_id} is not a registered motor")
+
+
+def placeholder_motor_ids(motor_ids):
+    return tuple(sorted({motor_id for motor_id in motor_ids if limit_status(motor_id) != "measured"}))
+
+
+def require_placeholder_consent(motor_ids, allowed):
+    found = placeholder_motor_ids(motor_ids)
+    if found and not allowed:
+        ids = ", ".join(str(motor_id) for motor_id in found)
+        raise PlaceholderLimitError(
+            f"motor IDs {ids} have placeholder limits (not measured); "
+            f"pass {PLACEHOLDER_CONSENT_FLAG} to move them inside those limits"
+        )
+    return found
 
 
 def variant_name(value):
-    if value in RETIRED_ROBOT_MODELS:
-        raise ValueError(f"{value} is {RETIRED_NOTE}")
-    name = canonical_variant(ROBOT_VARIANTS.get(value, value))
-    if name not in VARIANT_IDS:
-        known = ", ".join(ROBOT_VARIANTS)
-        raise ValueError(f"unknown robot variant {value!r} (known: {known})")
-    return name
+    if value in VER2_NAMES:
+        raise ValueError(f"{value} is {VER2_NOTE}")
+    if value not in VARIANT_IDS:
+        raise ValueError(f"unknown robot variant {value!r} (known: {', '.join(VARIANT_IDS)})")
+    return value
 
 
-def resolve_variant(override=None, need_identity=True):
-    path = identity_path()
-    attached = attached_robot_model(path)
-    requested = variant_name(override) if override else None
-    if attached is None:
-        if requested and not need_identity:
-            return requested, f"--robot {override} (no identity file at {path})"
-        raise ValueError(
-            f"no robot identity file: write the attached robot's variant once with "
-            f"`mkdir -p {path.parent} && echo ver2 > {path}` (known: {', '.join(VARIANT_IDS)})"
-        )
-    if attached in RETIRED_ROBOT_MODELS:
-        raise ValueError(f"{path} names {attached}, which is {RETIRED_NOTE}")
-    attached = canonical_variant(attached)
-    if attached not in VARIANT_IDS:
-        raise ValueError(f"{path} names an unknown robot variant {attached!r} (known: {', '.join(VARIANT_IDS)})")
-    if requested and requested != attached:
-        raise ValueError(f"--robot {override} disagrees with the attached robot {attached} ({path})")
-    return attached, str(path)
+def resolve_variant():
+    return VER3.name, "robonex-sdk-python 3 (Ver.3 only)"
 
 
 def add_placeholder_consent_flag(parser):
@@ -175,9 +165,9 @@ def resolve_motor_ids(tokens, variant):
 
 
 def check_gain_table():
-    missing = [joint.motor_id for joint in ALL_MOTORS if joint.model_name not in CONTROL_GAINS_BY_JOINT]
+    missing = [joint.motor_id for joint in ALL_MOTORS if joint.motor_id not in CONTROL_GAINS_BY_ID]
     if missing:
-        raise RuntimeError(f"robonex-common has no gain entry for motor ID {format_ids(missing)}")
+        raise RuntimeError(f"robot_defs has no gain entry for motor ID {format_ids(missing)}")
 
 
 def bench_gains(motor_ids, scale=1.0):
@@ -185,7 +175,7 @@ def bench_gains(motor_ids, scale=1.0):
     for mid in motor_ids:
         joint = MOTOR_BY_ID[mid]
         spec = MOTOR_SPECS[joint.motor_model]
-        kp, kd = CONTROL_GAINS_BY_JOINT[joint.model_name]
+        kp, kd = CONTROL_GAINS_BY_ID[mid]
         kp_by_motor[mid] = min(kp * scale, spec.kp_max)
         kd_by_motor[mid] = min(kd * scale, spec.kd_max)
         if kp * scale > spec.kp_max or kd * scale > spec.kd_max:
@@ -333,8 +323,8 @@ def print_banner(variant, source, motor_ids, actuator_ids, model_name, not_in_si
     if placeholders:
         cad = [mid for mid in placeholders if limit_status(mid) == "cad"]
         guessed = [mid for mid in placeholders if mid not in cad]
-        print(f"PLACEHOLDER : limits of ID {format_ids(placeholders)} are not measured in robonex-common "
-              f"(CAD contact edges: {format_ids(cad)}; placeholders: {format_ids(guessed)}); kp/kd from robonex-common")
+        print(f"PLACEHOLDER : limits of ID {format_ids(placeholders)} are not measured "
+              f"(CAD contact edges: {format_ids(cad)}; placeholders: {format_ids(guessed)}); kp/kd from robot_defs")
 
 
 def print_table(headers, rows, indent="  "):

@@ -5,13 +5,13 @@ from types import SimpleNamespace
 import pytest
 
 import safety
-from robonex_common.joints import JOINT_BY_MODEL_NAME
+from robonex_can import motor_ids_by_name
 from test_policy_to_real_recording import load_meta, run_full_deploy
 from test_policy_to_real_timing import make_contract, modules
 
 DEG = math.pi / 180.0
 CONTRACT = make_contract()
-LEG_IDS = [JOINT_BY_MODEL_NAME[name].motor_id for name in CONTRACT.joint_order]
+LEG_IDS = [motor_ids_by_name("ver2_edu")[name] for name in CONTRACT.joint_order]
 
 
 def preflight_position(name):
@@ -176,13 +176,13 @@ def test_deploy_without_hold_has_no_hold_window(modules, monkeypatch, tmp_path, 
 
 
 def test_deploy_recheck_refuses_an_ankle_moved_after_the_preflight(modules, monkeypatch, tmp_path, capsys):
-    from robonex_common.models import robot_model
+    from robot_defs.robot import robot_model
 
     _, new = modules
     profile = robot_model("ver2_edu")
     stops, commands = profile.stop_limits_by_id(), profile.joint_limits_by_id()
-    upper = JOINT_BY_MODEL_NAME["l_ankle_upper_joint"].motor_id
-    lower = JOINT_BY_MODEL_NAME["l_ankle_lower_joint"].motor_id
+    upper = motor_ids_by_name("ver2_edu")["l_ankle_upper_joint"]
+    lower = motor_ids_by_name("ver2_edu")["l_ankle_lower_joint"]
     moved = {upper: math.radians(30.0), lower: math.radians(-3.0)}
     assert commands[upper][1] < moved[upper] < stops[upper][1]
     run = run_full_deploy(new, monkeypatch, tmp_path, real_roll_pairs=True, recheck_overrides=moved)
@@ -198,14 +198,14 @@ def test_deploy_recheck_refuses_an_ankle_moved_after_the_preflight(modules, monk
 
 
 def test_deploy_recheck_refuses_a_foot_roll_outside_the_band(modules, monkeypatch, tmp_path, capsys):
-    from robonex_common.foot_roll import foot_roll
-    from robonex_common.models import robot_model
+    from robonex_sdk_py.safety.foot_roll import foot_roll
+    from robot_defs.robot import robot_model
 
     _, new = modules
     profile = robot_model("ver2_edu")
     commands = profile.joint_limits_by_id()
-    upper = JOINT_BY_MODEL_NAME["l_ankle_upper_joint"].motor_id
-    lower = JOINT_BY_MODEL_NAME["l_ankle_lower_joint"].motor_id
+    upper = motor_ids_by_name("ver2_edu")["l_ankle_upper_joint"]
+    lower = motor_ids_by_name("ver2_edu")["l_ankle_lower_joint"]
     sign = next(s for u, l, s in safety.roll_pairs_for(profile, LEG_IDS) if u == upper)
     moved = None
     for a in range(-40, 41):
@@ -228,7 +228,7 @@ def test_deploy_recheck_refuses_a_foot_roll_outside_the_band(modules, monkeypatc
 
 def test_deploy_gives_enable_the_fresh_read_and_records_the_deltas(modules, monkeypatch, tmp_path, capsys):
     _, new = modules
-    hip = JOINT_BY_MODEL_NAME["l_hip_pitch_joint"].motor_id
+    hip = motor_ids_by_name("ver2_edu")["l_hip_pitch_joint"]
     preflight = preflight_position("l_hip_pitch_joint")
     run = run_full_deploy(new, monkeypatch, tmp_path, recheck_overrides={hip: preflight + 2.0 * DEG})
     capsys.readouterr()

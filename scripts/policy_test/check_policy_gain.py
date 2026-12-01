@@ -7,8 +7,10 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-from robonex_common.policy import PolicyContract
-from robonex_common.runtime import (
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from robot_defs.contract import PolicyContract
+from robot_defs.runtime import (
     OBSERVATION_TERM_SIZES,
     ActionPipeline,
     ObservationHistory,
