@@ -380,4 +380,4 @@ python3 scripts/policy_test/print_policy_action.py \
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). Copyright 2026 RoboNex. See [NOTICE](NOTICE).
+Part of robonex_rl_lab: licensed under the [PolyForm Noncommercial License 1.0.0](../LICENSE). Copyright 2026 RoboNex. See [NOTICE](../NOTICE).
