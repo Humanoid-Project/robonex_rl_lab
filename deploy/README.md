@@ -1,16 +1,17 @@
-# robonex-deploy
+# deploy
 
 ## Setup
 ```bash
 # Example
 cd ~/humanoid_project
-git clone https://github.com/Humanoid-Project/robonex-deploy.git
+git clone https://github.com/Humanoid-Project/robonex_rl_lab.git
 git clone https://github.com/Humanoid-Project/robonex_description.git robonex-description
 git clone --branch v2.8.0 https://github.com/Humanoid-Project/robonex_sdk_python.git robonex-common
-cd robonex-deploy
+cd robonex_rl_lab/deploy
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+ln -s <policy folder> policies
 ```
 
 `robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.2.1/README.md). The `robonex-common` checkout (sibling or `ROBONEX_COMMON_ROOT`) is only hashed against the manifest's `common_sha256`, never imported.
@@ -20,103 +21,193 @@ pip install -r requirements.txt
 ## Structure
 
 ```text
-robonex-deploy/
+deploy/
 ├── README.md
+├── requirements.txt
 ├── policies/
-├── scripts/
+├── results/
+├── sim2sim/
+│   ├── isaac2mujoco.py
+│   ├── mujoco_bridge.py
+│   └── tests/
+├── sim2real/
+│   ├── isaac2real.py
+│   ├── safety.py
+│   ├── bench.py
+│   ├── gravity_bc.py
 │   ├── robonex_can.py
 │   ├── robot_defs/
 │   │   ├── robot.py
-│   │   ├── ver2.py
 │   │   ├── ver3.py
 │   │   ├── contract.py
 │   │   ├── runtime.py
 │   │   └── paths.py
-│   ├── analysis/
-│   │   ├── scenario_metrics.py
-│   │   └── timing_report.py
-│   ├── sysid/
-│   │   ├── joint_probe.py
-│   │   └── analyze_probe.py
-│   ├── sim_to_sim/
-│   │   └── isaac_to_mujoco.py
-│   ├── sim_to_real/
-│   │   ├── bench.py
-│   │   ├── safety.py
-│   │   ├── slider_link.py
-│   │   ├── mujoco_to_real.py
-│   │   ├── slider_sender.py
-│   │   └── real_to_mujoco.py
-│   └── policy_test/
-│       ├── print_policy_values.py
-│       └── print_policy_action.py
-└── requirements.txt
+│   ├── tools/
+│   │   └── analysis/
+│   │       ├── scenario_metrics.py
+│   │   │       └── timing_report.py
+│   └── tests/
+├── etc/
+│   └── mujoco_real_bridge/
+│       ├── mujoco_to_real.py
+│       ├── real_to_mujoco.py
+│       ├── slider_sender.py
+│       ├── slider_link.py
+│       └── tests/
+└── sysid/
+    ├── joint_probe.py
+    ├── analyze_probe.py
+    └── tests/
 ```
 
 <br>
 
-## sim-to-sim
+## Tests
 
-### `isaac_to_mujoco.py`
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `ROBONEX_DESCRIPTION_ROOT` | No | Sibling `robonex-description` | robonex-description checkout for the MuJoCo scenes |
+| `ROBONEX_COMMON_ROOT` | No | Sibling `robonex-common` | robonex-common checkout hashed against `common_sha256` |
+| `ROBONEX_METRICS_BASELINE` | No | - | Unmodified `isaac2mujoco.py` for the trace append-only check |
 
-The scene's actuators may be torque motors or position servos: the PD (`robot_defs` kp/kd per motor ID, torque clipped to the actuator's effort) is computed explicitly at every physics step for the 12 policy joints and, on ver3, the 12 held arm/neck joints (an old position-servo scene integrated its damping implicitly, so traces differ slightly, under 1 deg over 60 s). Scene paths are tried as given, then through a local robonex-description `robots/legacy_paths.yaml` if one exists (it is not on GitHub); the model bundle hash must still match, so a policy exported against the old layout is refused on the new one until it is re-exported. The bench tools load the free-base scene (new `robots/<v>_description/mjcf/` layout first, then the old fixed scene) and weld the base in memory at 1.6 m (free joint and keyframes removed), as the old fixed scenes did.
+```bash
+# Example
+cd ~/humanoid_project/robonex_rl_lab/deploy
+source .venv/bin/activate
+python -m pytest -q
+
+python -m pytest -q sim2real/tests
+```
+
+<br>
+
+## sim2sim
+
+### `isaac2mujoco.py`
+
+Runs a Ver.3 policy in MuJoCo with the deploy PD (`robot_defs` kp/kd per motor ID) on the 12 policy joints and the 12 held arm/neck joints. The manifest next to the policy is checked first (policy file, MuJoCo bundle, action contract, `robonex-common` source); a non-`ver3` manifest is refused.
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
 | - | `--policy` | `Required` | ONNX policy path |
-| - | `--output` | Terminal only | Optional JSON output path |
+| - | `--output` | - | JSON output path |
 | - | `--duration` | Until the viewer closes | Stop after this many simulated seconds |
-| - | `--headless` | Viewer on | Run without a viewer; requires `--duration` |
+| - | `--headless` | Off | Run without a viewer; requires `--duration` |
 | - | `--vx` / `--vy` / `--wz` | `0.3` / `0.0` / `0.0` | Constant velocity command (m/s, m/s, rad/s) |
 | - | `--scenario` | - | Command schedule `T:VX,VY,WZ;...` in seconds; replaces `--vx/--vy/--wz` |
 | - | `--trace` | - | Per-policy-step CSV trace for `scenario_metrics.py` |
+| - | `--metrics-settle-s` | `1.0` | Seconds excluded at the start of each constant-command metrics segment |
 | - | `--slew-limit` | Off | Pass targets through the deploy slew limiter (6 rad/s, 120 rad/s²) |
-| - | `--joint-friction` | Model value | Coulomb friction on the 12 motor joints by model, RS02 then RS03 (N·m) |
+| - | `--joint-friction` | Model value | Coulomb friction on the 12 motor joints, RS02 then RS03 (N·m) |
 | - | `--match-isaac` | Off | Robot-robot collisions off and passive-joint damping 0, as in the Isaac model |
 | - | `--hip-yaw-kp` | `robot_defs` | Hip-yaw position gain override (diagnostic) |
 | - | `--hip-yaw-backlash` | - | Hip-yaw free play in rad, no torque inside it (diagnostic) |
 
 ```bash
 # Example
-cd ~/humanoid_project/robonex-deploy
+cd ~/humanoid_project/robonex_rl_lab/deploy
 source .venv/bin/activate
 
-python3 scripts/sim_to_sim/isaac_to_mujoco.py \
+python3 sim2sim/isaac2mujoco.py \
   --policy policies/<run>/policy.onnx
 
 # Keyboard walk with the deploy slew limiter and measured joint friction
-python3 scripts/sim_to_sim/isaac_to_mujoco.py \
+python3 sim2sim/isaac2mujoco.py \
   --policy policies/<run>/policy.onnx \
   --vx 0.0 \
   --slew-limit \
   --joint-friction 0.14 0.47
 
-# Reproducible check without a viewer
-python3 scripts/sim_to_sim/isaac_to_mujoco.py \
+# Fixed command scenario with a trace, no viewer
+python3 sim2sim/isaac2mujoco.py \
   --policy policies/<run>/policy.onnx \
   --headless \
-  --duration 15 \
-  --output /tmp/sim_to_sim.json
-
-# Fixed command scenario with a trace
-python3 scripts/sim_to_sim/isaac_to_mujoco.py \
-  --policy policies/<run>/policy.onnx \
-  --headless \
-  --duration 30 \
-  --scenario "0:0,0,0;10:0.1,0,0;20:0.2,0,0" \
-  --trace /tmp/scenario_trace.csv
+  --duration 60 \
+  --scenario "0:0,0,0;5:0.1,0,0;15:0.2,0,0;25:0.3,0,0;35:0,0,0;40:0,0.15,0;48:0,0,0.3;56:0,0,0" \
+  --slew-limit \
+  --joint-friction 0.14 0.47 \
+  --trace /tmp/scenario_trace.csv \
+  --output /tmp/sim2sim.json
 ```
-
-The required schema-2 manifest verifies the policy file, MuJoCo XML/mesh bundle, action
-contract, and the `robonex-common` checkout source before simulation starts.
 
 <br>
 
-## analysis
+## sim2real
+
+Hardware tools drive `ver3` only; CAN channels from `~/.config/robonex/bus_map.json` (default below). Arm and head limits (`16`–`27`) are unmeasured, so a tool that enables any of them needs `--allow-placeholder-limits`; RS10P `17` / `22` are refused (stop and parameter-read frames only).
+
+| ID | Joint | Group | Model | Default CAN |
+| --- | --- | --- | --- | --- |
+| `1`–`6` | `left_hip_yaw` … `left_ankle_lower` | `left_leg` | rs02/rs03 | `can0` |
+| `7`–`12` | `right_hip_yaw` … `right_ankle_lower` | `right_leg` | rs02/rs03 | `can1` |
+| `13`–`15` | reserved | `waist` | - | - |
+| `16`–`20` | `left_shoulder_pitch`, `left_shoulder_roll`, `left_shoulder_yaw`, `left_elbow`, `left_wrist_roll` | `left_arm` | rs02, rs10p, rs00, rs00, rs05 | `can2` |
+| `21`–`25` | `right_shoulder_pitch`, `right_shoulder_roll`, `right_shoulder_yaw`, `right_elbow`, `right_wrist_roll` | `right_arm` | rs02, rs10p, rs00, rs00, rs05 | `can3` |
+| `26`–`27` | `neck_yaw`, `neck_pitch` (`28` reserved) | `head` | rs05 | `can4` |
+
+### `isaac2real.py`
+
+Runs a Ver.3 policy on the 12 leg motors and holds the 12 arm/neck motors (`16`–`27`) at their hold pose, or previews it read-only with `--read`.
+
+| Command | Option | Default | Description |
+| --- | --- | --- | --- |
+| - | `--policy` | `Required` | ONNX policy path (manifest next to it) |
+| - | `--read` | Off | Read-only preview; no motor is commanded |
+| - | `--vx` / `--vy` / `--wz` | `0.0` | Constant velocity command inside the trained envelope |
+| - | `--keyboard` | Off | Steer the command with w/s, q/e, a/d, SPACE |
+| - | `--gravity-bc` | Off | Policy gravity = AHRS projected gravity rotated by a slow bias correction (40-tick window, 1 s low-pass, ≤ 8° per axis); refused for a policy without `projected_gravity` or not at 50 Hz |
+| - | `--telemetry` | Off | Per-step CSV plus `_arrays.npz` and, live only, `_phases.csv` and `_meta.json`; no path = timestamped file under `results/isaac2real`; an existing file is never overwritten |
+| - | `--log` | Off | Save terminal output; no path = timestamped file under `results/isaac2real` |
+| - | `--gain-scale` | `1.0` | Fraction of the trained per-joint gains |
+| - | `--ankle-gain-scale` | `1.0` | Extra factor 1–2 on the four ankle motors' kp and kd (diagnostic; trained at 1.0) |
+| - | `--max-tilt-deg` | `40` | Trunk tilt stop |
+| - | `--approach-tolerance-deg` | `1.0` | Default-pose tolerance before policy control |
+| - | `--fresh-feedback` | Off | Repeat each motor's last MIT frame at the start of every tick and wait up to 5 ms for the replies |
+| - | `--allow-foreign-readers` | Off | Start even when the CAN channels already carry traffic; warn instead of refusing (bench only) |
+| - | `--allow-placeholder-limits` | Off | Allow the arm and head motors `16`–`27` to be enabled inside their unmeasured limits |
+
+```bash
+# Example
+cd ~/humanoid_project/robonex_rl_lab/deploy
+source .venv/bin/activate
+
+python3 sim2real/isaac2real.py \
+  --policy policies/<run>/policy.onnx \
+  --allow-placeholder-limits \
+  --keyboard \
+  --approach-tolerance-deg 5 \
+  --telemetry \
+  --log
+
+# Read-only timing capture, no motor commanded
+python3 sim2real/isaac2real.py \
+  --policy policies/<run>/policy.onnx \
+  --read \
+  --telemetry
+
+# Read-only gravity bias-correction capture, no motor commanded
+python3 sim2real/isaac2real.py \
+  --policy policies/<run>/policy.onnx \
+  --read \
+  --gravity-bc \
+  --telemetry \
+  --log
+```
+
+| Output | Description |
+| --- | --- |
+| `<stamp>_live_telemetry.csv` | Per-step feedback age, position, velocity, torque, temperature, fault and mode per motor, raw and fed-back action, target, commanded position, slew velocity, IMU vectors, loop and IMU timing columns, `stop_reason` last |
+| `gravity_bc_*` | `--gravity-bc` only: corrected gravity the policy saw, correction about base x and y, window full; `gravity_*` stay the raw AHRS gravity |
+| `*_arrays.npz` | Per-step `obs` (235), `raw_action`, `policy_action`, `targets`, `pos`, `vel`, `torque`, `gyro`, `gravity`, `velocity_command`, `commanded`, `t_s`, `wall_time`, `step`; first 60000 steps |
+| `*_phases.csv` | Live only: per-joint feedback at enable, every approach tick and every brake cycle (100 Hz) |
+| `*_meta.json` | Policy identity, settings, saved motor parameters, git state, CAN and IMU counters; `end` holds the exit reason, approach errors, shutdown report and run statistics |
+| `<stamp>_read_telemetry.csv` | `--read`: observation, action, targets and IMU timing per step |
+
+<br>
 
 ### `scenario_metrics.py`
 
-Per-command-segment metrics for hardware telemetry and Isaac/MuJoCo traces: speed (sim only), heading drift, yaw-rate oscillation (gait band and above 3 Hz), roll/pitch, joint tracking, torque.
+Per-command-segment metrics for hardware telemetry and `isaac2mujoco.py` traces: speed (sim only), heading drift, yaw-rate oscillation, roll/pitch, joint tracking, torque.
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
@@ -127,8 +218,8 @@ Per-command-segment metrics for hardware telemetry and Isaac/MuJoCo traces: spee
 
 ```bash
 # Example
-python3 scripts/analysis/scenario_metrics.py \
-  results/policy_to_real/<stamp>_live_telemetry.csv \
+python3 sim2real/tools/analysis/scenario_metrics.py \
+  results/isaac2real/<stamp>_live_telemetry.csv \
   --output /tmp/metrics.json
 ```
 
@@ -136,26 +227,98 @@ python3 scripts/analysis/scenario_metrics.py \
 
 ### `timing_report.py`
 
-IMU host age (mean, p50, p95, max), host age per window and its least-squares "host age slope" in ms/min (a trend fit over the raw ages, not an unwrapped phase drift), device-vs-host clock rate, seq gaps, tick period jitter, and per-joint feedback age from a `policy_to_real.py --telemetry` CSV; stop rows are skipped, and a file with only stop rows or missing timing columns exits 1. Timing columns only; they do not show that the loop's wall-clock timing matches a run without `--telemetry`.
+IMU host age, host age per window and its slope, device-vs-host clock rate, seq gaps, tick period jitter and per-joint feedback age from an `isaac2real.py --telemetry` CSV; stop rows are skipped, and a file with only stop rows or missing timing columns exits 1.
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
 | - | `csv` | `Required` | One or more `*_live_telemetry.csv` or `*_read_telemetry.csv` |
-| - | `--d0-ms` | Unknown | Fixed IMU delay before the host stamp (ms, finite, >= 0); unknown prints the bound as a function of d0 |
-| - | `--budget-ms` | `15.0` | Trained IMU age range upper end (ms, finite, > 0); the check is host age max <= budget - d0 |
-| - | `--floor-ms` | `2.5` | Trained IMU age range lower end (ms, finite, >= 0, below `--budget-ms`); the check is host age min >= floor - d0 |
-| - | `--window` | `5.0` | Host age window (s, finite, > 0) |
+| - | `--d0-ms` | - | Fixed IMU delay before the host stamp (ms, ≥ 0); omitted prints the bound as a function of d0 |
+| - | `--budget-ms` | `15.0` | Trained IMU age range upper end (ms, > 0) |
+| - | `--floor-ms` | `2.5` | Trained IMU age range lower end (ms, ≥ 0) |
+| - | `--window` | `5.0` | Host age window (s, > 0) |
 | - | `--output` | - | JSON output path |
 
 ```bash
 # Example
-python3 scripts/analysis/timing_report.py \
-  results/policy_to_real/<stamp>_read_telemetry.csv
+python3 sim2real/tools/analysis/timing_report.py \
+  results/isaac2real/<stamp>_read_telemetry.csv
 
-python3 scripts/analysis/timing_report.py \
-  results/policy_to_real/<stamp>_live_telemetry.csv \
+python3 sim2real/tools/analysis/timing_report.py \
+  results/isaac2real/<stamp>_live_telemetry.csv \
   --d0-ms 3.5 \
   --output /tmp/timing.json
+```
+
+<br>
+
+## etc/mujoco_real_bridge
+
+Bench tools between the MuJoCo fixed scene and the real motors. The bench tools turn torque-motor actuators of the fixed scene into position servos at load (sliders are joint angles); motors without a MuJoCo actuator show `not in sim`.
+
+### `mujoco_to_real.py`
+
+| Command | Option | Default | Description |
+| --- | --- | --- | --- |
+| - | `--motor-id` | `legs` (`1`–`12`) | IDs, groups (`left_leg`, `right_leg`, `head`, `left_arm`, `right_arm`, `legs`, `arms`, `all`) or joint names (`left_knee_pitch`); `not in sim` motors are moved to zero and held |
+| - | `--remote` | - | Host running `slider_sender.py`; no viewer here, slider targets come over UDP port `47021` |
+| - | `--dry-run` | Off | Print variant, buses and the per-motor kp/kd/limit table, then exit; no CAN bus is opened |
+| - | `--allow-foreign-readers` | Off | Start even when the CAN channels already carry traffic; warn instead of refusing |
+| - | `--allow-placeholder-limits` | Off | Allow the arm and head motors `16`–`27` to be enabled inside their unmeasured limits |
+
+```bash
+# Example
+cd ~/humanoid_project/robonex_rl_lab/deploy
+source .venv/bin/activate
+
+python3 etc/mujoco_real_bridge/mujoco_to_real.py --dry-run
+python3 etc/mujoco_real_bridge/mujoco_to_real.py --dry-run --motor-id all
+
+python3 etc/mujoco_real_bridge/mujoco_to_real.py
+python3 etc/mujoco_real_bridge/mujoco_to_real.py --motor-id left_leg
+python3 etc/mujoco_real_bridge/mujoco_to_real.py --motor-id 4
+python3 etc/mujoco_real_bridge/mujoco_to_real.py --motor-id head --allow-placeholder-limits
+
+# Jetson without a display (run inside tmux)
+python3 etc/mujoco_real_bridge/mujoco_to_real.py --remote <laptop-ip>
+```
+
+<br>
+
+### `slider_sender.py`
+
+Runs the MuJoCo Control sliders on a computer with a display and sends them to `mujoco_to_real.py --remote`; opens no CAN bus.
+
+| Command | Option | Default | Description |
+| --- | --- | --- | --- |
+| - | `--robot-host` | `Required` | Robot computer running `mujoco_to_real.py --remote <this computer>` |
+| - | `--robot` | `ver3` | Robot variant; only `ver3` |
+| - | `--rate` | `50` | Send rate in Hz (10–200) |
+
+```bash
+# Example
+cd ~/humanoid_project/robonex_rl_lab/deploy
+source .venv/bin/activate
+
+python3 etc/mujoco_real_bridge/slider_sender.py --robot-host <jetson-ip>
+```
+
+<br>
+
+### `real_to_mujoco.py`
+
+| Command | Option | Default | Description |
+| --- | --- | --- | --- |
+| - | `--motor-id` | `legs` (`1`–`12`) | Same selection as `mujoco_to_real.py`; `not in sim` motors are read and printed only |
+| - | `--once` | Off | Read once, print one table, exit; no viewer, no stop frame |
+
+```bash
+# Example
+python3 etc/mujoco_real_bridge/real_to_mujoco.py
+python3 etc/mujoco_real_bridge/real_to_mujoco.py --motor-id 4
+python3 etc/mujoco_real_bridge/real_to_mujoco.py --motor-id head
+
+python3 etc/mujoco_real_bridge/real_to_mujoco.py --once
+python3 etc/mujoco_real_bridge/real_to_mujoco.py --once --motor-id all
 ```
 
 <br>
@@ -178,13 +341,15 @@ Drives ONE motor of a hung robot around its current position and logs feedback a
 | - | `--rate` | `200.0` | Command and feedback rate (Hz), 50–250 |
 | - | `--gain-scale` | `1.0` | Fraction of the walking gains |
 | - | `--output` | `results/sysid/<stamp>_id<ID>_<profile>.csv` | CSV path (never overwritten) |
+| - | `--allow-foreign-readers` | Off | Start even when the CAN channel already carries traffic; warn instead of refusing |
+| - | `--allow-placeholder-limits` | Off | Allow an arm or head motor (`16`–`27`) inside its unmeasured limits |
 
 ```bash
 # Example
-python3 scripts/sysid/joint_probe.py --motor-id 1 --profile step --amplitude 0.05
-python3 scripts/sysid/joint_probe.py --motor-id 1 --profile triangle --amplitude 0.05 --period 10 --duration 30
-python3 scripts/sysid/joint_probe.py --motor-id 1 --profile chirp --amplitude 0.03 --f0 0.2 --f1 5 --duration 40
-python3 scripts/sysid/joint_probe.py --motor-id 27 --profile step --amplitude 0.05 --allow-placeholder-limits
+python3 sysid/joint_probe.py --motor-id 1 --profile step --amplitude 0.05
+python3 sysid/joint_probe.py --motor-id 1 --profile triangle --amplitude 0.05 --period 10 --duration 30
+python3 sysid/joint_probe.py --motor-id 1 --profile chirp --amplitude 0.03 --f0 0.2 --f1 5 --duration 40
+python3 sysid/joint_probe.py --motor-id 27 --profile step --amplitude 0.05 --allow-placeholder-limits
 ```
 
 <br>
@@ -199,181 +364,7 @@ python3 scripts/sysid/joint_probe.py --motor-id 27 --profile step --amplitude 0.
 
 ```bash
 # Example
-python3 scripts/sysid/analyze_probe.py results/sysid/*_id1_*.csv --output /tmp/probe.json
-```
-
-<br>
-
-## sim-to-real
-
-The variant is always `ver3`; CAN channels from `~/.config/robonex/bus_map.json` (default below).
-
-| ID | Joint | Group | Model | Default CAN |
-| --- | --- | --- | --- | --- |
-| `1`–`6` | `left_hip_yaw` … `left_ankle_lower` | `left_leg` | rs02/rs03 | `can0` |
-| `7`–`12` | `right_hip_yaw` … `right_ankle_lower` | `right_leg` | rs02/rs03 | `can1` |
-| `13`–`15` | reserved | `waist` | - | - |
-| `16`–`20` | `left_shoulder_pitch`, `left_shoulder_roll`, `left_shoulder_yaw`, `left_elbow`, `left_wrist_yaw` | `left_arm` | rs02, rs10p, rs00, rs00, rs05 | `can2` |
-| `21`–`25` | `right_shoulder_pitch`, `right_shoulder_roll`, `right_shoulder_yaw`, `right_elbow`, `right_wrist_yaw` | `right_arm` | rs02, rs10p, rs00, rs00, rs05 | `can3` |
-| `26`–`27` | `neck_yaw`, `neck_pitch` (`28` reserved) | `head` | rs05 | `can4` |
-
-Hardware tools drive `ver3` only (`left_`/`right_` names and `wrist_roll`); Ver.2 is not deployed with robonex-sdk-python 3. Every arm and head limit (`16`–`27`) is unmeasured (CAD contact edges for 17–19, 22–24, 27; placeholders for the rest); a tool that enables any of them needs `--allow-placeholder-limits`, and RS10P 17 / 22 are refused (stop and parameter-read frames only). PLACEHOLDER gains: head kp 20 / kd 1, arm kp 40 / kd 2, wrist kp 10 / kd 0.5. The bench tools turn torque-motor actuators of the fixed scene into position servos at load (sliders are joint angles) and refuse any other actuator type. Motors without a MuJoCo actuator show `not in sim`.
-
-### `mujoco_to_real.py`
-
-| Command | Option | Default | Description |
-| --- | --- | --- | --- |
-| - | `--motor-id` | `legs` (`1`–`12`) | IDs, groups (`left_leg`, `right_leg`, `head`, `left_arm`, `right_arm`, `legs`, `arms`, `all`) or joint names (`left_knee_pitch`); `not in sim` motors are moved to zero and held |
-| - | `--remote` | - | Host running `slider_sender.py`; no viewer here, slider targets come over UDP port `47021` |
-| - | `--dry-run` | Off | Print variant, buses and the per-motor kp/kd/limit table, then exit; no CAN bus is opened |
-
-```bash
-# Example
-cd ~/humanoid_project/robonex-deploy
-source .venv/bin/activate
-
-python3 scripts/sim_to_real/mujoco_to_real.py --dry-run
-python3 scripts/sim_to_real/mujoco_to_real.py --dry-run --motor-id all
-
-python3 scripts/sim_to_real/mujoco_to_real.py
-python3 scripts/sim_to_real/mujoco_to_real.py --motor-id left_leg
-python3 scripts/sim_to_real/mujoco_to_real.py --motor-id 4
-python3 scripts/sim_to_real/mujoco_to_real.py --motor-id head
-
-# Jetson without a display (run inside tmux)
-python3 scripts/sim_to_real/mujoco_to_real.py --remote <laptop-ip>
-```
-
-<br>
-
-### `slider_sender.py`
-
-Runs the MuJoCo Control sliders on a computer with a display and sends them to `mujoco_to_real.py --remote`; opens no CAN bus.
-
-| Command | Option | Default | Description |
-| --- | --- | --- | --- |
-| - | `--robot-host` | `Required` | Robot computer running `mujoco_to_real.py --remote <this computer>` |
-| - | `--robot` | `ver3` | Robot variant; only `ver3` |
-| - | `--rate` | `50` | Send rate in Hz (10–200) |
-
-```bash
-# Example
-cd ~/humanoid_project/robonex-deploy
-source .venv/bin/activate
-
-python3 scripts/sim_to_real/slider_sender.py --robot-host <jetson-ip>
-```
-
-<br>
-
-### `real_to_mujoco.py`
-
-| Command | Option | Default | Description |
-| --- | --- | --- | --- |
-| - | `--motor-id` | `legs` (`1`–`12`) | Same selection as `mujoco_to_real.py`; `not in sim` motors are read and printed only |
-| - | `--once` | Off | Read once, print one table, exit; no viewer, no stop frame |
-
-```bash
-# Example
-python3 scripts/sim_to_real/real_to_mujoco.py
-python3 scripts/sim_to_real/real_to_mujoco.py --motor-id 4
-python3 scripts/sim_to_real/real_to_mujoco.py --motor-id head
-
-python3 scripts/sim_to_real/real_to_mujoco.py --once
-python3 scripts/sim_to_real/real_to_mujoco.py --once --motor-id all
-python3 scripts/sim_to_real/real_to_mujoco.py --motor-id arms
-```
-
-<br>
-
-## policy-test
-
-### `policy_to_real.py`
-
-| Command | Option | Default | Description |
-| --- | --- | --- | --- |
-| - | `--policy` | `Required` | ONNX policy path (manifest next to it) |
-| - | `--read` | Off | Read-only preview; no motor is commanded |
-| - | `--vx` / `--vy` / `--wz` | `0.0` | Constant velocity command inside the trained envelope |
-| - | `--keyboard` | Off | Steer the command with w/s, q/e, a/d, SPACE |
-| - | `--gravity-bc` | Off | Policy gravity = AHRS projected gravity rotated by a slow bias correction (40-tick boxcar of AHRS gravity vs accelerometer direction, 1 s low-pass, ≤ 8° per axis, 0 until the window is full); gyro and tilt stop keep the raw AHRS; live and `--read`; refused for a policy without `projected_gravity` or not at 50 Hz |
-| - | `--telemetry` | Off | Per-step CSV plus `_arrays.npz` and, live only, `_phases.csv` and `_meta.json`; no path = timestamped file under `results/policy_to_real`; live mode refuses before motor enable when any of these files exists or the IMU sample lacks `seq`, `device_timestamp_us` or `host_timestamp_ns`, and a timing-column failure mid-run leaves those cells blank and warns at exit |
-| - | `--log` | Off | Save terminal output; no path = timestamped file |
-| - | `--gain-scale` | `1.0` | Fraction of the trained per-joint gains |
-| - | `--ankle-gain-scale` | `1.0` | Extra factor 1–2 on the four ankle motors' kp and kd (diagnostic; trained at 1.0) |
-| - | `--max-tilt-deg` | `40` | Trunk tilt stop |
-| - | `--approach-tolerance-deg` | `1.0` | Default-pose tolerance before policy control |
-
-```bash
-# Example
-python3 scripts/policy_test/policy_to_real.py \
-  --policy policies/<run>/policy.onnx \
-  --keyboard \
-  --approach-tolerance-deg 5 \
-  --telemetry \
-  --log
-
-# Read-only timing capture, no motor commanded
-python3 scripts/policy_test/policy_to_real.py \
-  --policy policies/<run>/policy.onnx \
-  --read \
-  --telemetry
-
-# Read-only gravity bias-correction capture, no motor commanded
-python3 scripts/policy_test/policy_to_real.py \
-  --policy policies/<run>/policy.onnx \
-  --read \
-  --gravity-bc \
-  --telemetry \
-  --log
-```
-
-| Output | Description |
-| --- | --- |
-| `gravity_bc_*` | `--gravity-bc` only, before `stop_reason` (read mode: last): corrected gravity the policy saw (`_x/_y/_z`), correction about base x and y (`_droll_deg`, `_dpitch_deg`), window full (`_ready`); `gravity_*` stay the raw AHRS gravity; arrays add `gravity_bc` and `gravity_bc_delta_deg`, `_meta.json` adds `gravity_bc` |
-| `imu_age_ms` | Time since the loop last saw a new AHRS seq or raw-IMU frame count (the stale-stop input); about 0 on a healthy stream |
-| `imu_host_age_ms` | Monotonic time right after `imu.read` minus `sample.host_timestamp_ns`: AHRS publish to policy read age, not raw-gyro age; excludes the device/wire delay d0 and the raw-gyro hold |
-| `imu_device_dt_ms` | Difference of consecutive ticks' `device_timestamp_us` (AHRS device clock) |
-| `imu_host_dt_ms` | Difference of consecutive ticks' `host_timestamp_ns` |
-| `imu_seq_gap` | Seq difference minus 1 between consecutive ticks; seq counts host-accepted AHRS samples, not wire packets, so it is no packet-loss count; `3` is normal at the 200 Hz AHRS rate set since 2026-11-16 (`1` at the earlier 100 Hz), 50 Hz read, `-1` = the same sample read twice |
-| `tick_period_ms` | Unclamped period between loop ticks (`dt_ms` is the clamped slew dt) |
-| `<joint>.age_ms` | Live only: time since `FeedbackHub.pump` drained the joint's last type 0x02 frame, taken when the row is written (after send); drain-time age, one stamp per pump batch, not acquisition age |
-| `<joint>.rx_age_ms` | Live only: wall time when the row is written minus the socketcan kernel receive timestamp of that frame |
-| `late_ms`, `poll_ms`, `prev_work_ms` | Live only: tick start minus its schedule, feedback drain time, previous tick's work time before sleep |
-| `cmd_holding` | Live only: 1 while the start hold (ramp plus 0.5 s) feeds the policy a zero command; `cmd_*` still show the requested command |
-| `rx_frames.<channel>` | Live only: CAN frames of any type drained from that bus this tick |
-| `acc_*`, `quat_*`, `imu_temp_c` | AHRS linear acceleration, orientation and IMU temperature of the sample read this tick |
-| `<joint>.mode`, `.action`, `.slew_vel` | Live only: motor mode status, runner-clipped action fed back to the policy, slew-limiter velocity |
-| `*_arrays.npz` | Per-step `obs` (235), `raw_action`, `policy_action`, `targets`, `pos`, `vel`, `torque`, `gyro`, `gravity`, `velocity_command` (float32), `commanded`, `t_s`, `wall_time` (float64), `step`; first 60000 steps; written after the brake. Read mode: `obs`, `pos`, `vel`, `raw_action`, `targets`, `gyro`, `gravity` |
-| `*_phases.csv` | Live only: per-joint feedback at enable, every approach tick and every brake cycle (100 Hz) |
-| `*_meta.json` | Policy identity, settings, saved motor parameters (`limit_torque`, `limit_cur`, `vbus`, `run_mode`, `zero_sta`), git state, CAN and IMU counters; `end` holds the exit reason, approach errors, shutdown report and run statistics |
-
-<br>
-
-### `print_policy_values.py`
-
-| Command | Option | Default | Description |
-| --- | --- | --- | --- |
-| - | `--manifest` | `Required` | Policy manifest path |
-
-```bash
-# Example
-python3 scripts/policy_test/print_policy_values.py \
-  --manifest policies/<run>/policy_manifest.json
-```
-
-<br>
-
-### `print_policy_action.py`
-
-| Command | Option | Default | Description |
-| --- | --- | --- | --- |
-| - | `--policy` | `Required` | ONNX policy path |
-
-```bash
-# Example
-python3 scripts/policy_test/print_policy_action.py \
-  --policy policies/<run>/policy.onnx
+python3 sysid/analyze_probe.py results/sysid/*_id1_*.csv --output /tmp/probe.json
 ```
 
 <br>
