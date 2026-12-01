@@ -526,12 +526,12 @@ class TrainJointOrderMultiTermTest(unittest.TestCase):
         self.ns = functions(TRAIN, {"joint_order_record"}, {})
 
     def record(self, terms):
-        return self.ns["joint_order_record"]("RoboNex-Walking-V3-Arms-v0", "/x.usd", LEGS, ARTICULATION, ["base"], terms)
+        return self.ns["joint_order_record"]("RoboNex-Ver3-Locomotion-v1", "/x.usd", LEGS, ARTICULATION, ["base"], terms)
 
     def test_single_term_record_is_unchanged(self):
         record = self.record([("joint_pos", LEGS)])
         self.assertEqual(set(record), {"task", "usd_path", "action_joint_names", "articulation_joint_names", "body_names"})
-        self.assertEqual(record, self.ns["joint_order_record"]("RoboNex-Walking-V3-Arms-v0", "/x.usd", LEGS,
+        self.assertEqual(record, self.ns["joint_order_record"]("RoboNex-Ver3-Locomotion-v1", "/x.usd", LEGS,
                                                               ARTICULATION, ["base"]))
 
     def test_two_terms_record_the_full_action_order(self):

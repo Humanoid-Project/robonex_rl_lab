@@ -154,19 +154,16 @@ def main(source_root, isaaclab_root):
 
     def take():
         return {"v2": class_to_dict(v2.RoboNexWalkingV2EduEnvCfg()), "v3": class_to_dict(v3cfg.RoboNexWalkingV3EnvCfg()),
-                "v3_legs": class_to_dict(v3cfg.RoboNexWalkingV3LegsEnvCfg()),
                 "v3_rough": class_to_dict(rough.RoboNexWalkingV3RoughEnvCfg())}
 
     before = take()
     arms = importlib.import_module(PKG + ".robonex_walking_v3_arms_env_cfg")
-    flat_cfg = arms.RoboNexWalkingV3ArmsEnvCfg()
     rough_cfg = arms.RoboNexWalkingV3ArmsRoughEnvCfg()
-    out = {"before": before, "arms": class_to_dict(flat_cfg), "arms_rough": class_to_dict(rough_cfg)}
+    out = {"before": before, "arms_rough": class_to_dict(rough_cfg)}
     out["after"] = take()
-    out["observations"] = _observations(flat_cfg)
     out["observations_rough"] = _observations(rough_cfg)
     out["arm_limits"] = {k: list(v) for k, v in v3.ARM_LIMITS.items()}
-    _actions(torch, flat_cfg, v3, out)
+    _actions(torch, rough_cfg, v3, out)
     json.dump(stub._encode(out), sys.stdout, sort_keys=True)
 
 

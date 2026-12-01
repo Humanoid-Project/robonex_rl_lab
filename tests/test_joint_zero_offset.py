@@ -318,13 +318,6 @@ class ConfigTest(unittest.TestCase):
                         if getattr(n, "name", None) == "randomize_joint_zero_offset")
         self.assertNotIn("default_joint_pos", ast.unparse(event_fn))
 
-    def test_privileged_clean_joint_state_stays_true(self):
-        tree = ast.parse(CFG.read_text())
-        priv = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "PrivilegedCriticCfg")
-        funcs = {n.targets[0].id: {k.arg: ast.unparse(k.value) for k in n.value.keywords}.get("func")
-                 for n in priv.body if isinstance(n, ast.Assign)}
-        self.assertEqual(funcs["joint_pos_clean"], "mdp.joint_pos_rel")
-
 
 def effects():
     spec = importlib.util.spec_from_file_location("deploy_effects_joint_zero", EFFECTS)

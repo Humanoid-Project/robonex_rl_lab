@@ -328,10 +328,6 @@ class NeckTargetConfigTest(unittest.TestCase):
         self.assertEqual(ast.unparse(hits[0].test), "self.model_variant == 'full'")
         outside = [n for n in post.body if not isinstance(n, ast.If) and "neck_target" in ast.unparse(n)]
         self.assertEqual(outside, [])
-        legs = next(n for n in ast.parse(V3_CFG.read_text()).body
-                    if isinstance(n, ast.ClassDef) and n.name == "RoboNexWalkingV3LegsEnvCfg")
-        self.assertIn("model_variant: str = 'legs'", ast.unparse(legs))
-        self.assertNotIn("neck", ast.unparse(legs))
 
     def test_flat_v2_config_has_no_neck_term(self):
         self.assertNotIn("neck", V2_CFG.read_text())

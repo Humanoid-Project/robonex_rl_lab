@@ -11,7 +11,6 @@ torch = pytest.importorskip("torch")
 ROOT = Path(__file__).resolve().parents[1]
 TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
 SYMMETRY = TASK / "mdp/symmetry.py"
-OBS = TASK / "mdp/observations.py"
 REWARDS = TASK / "mdp/rewards.py"
 CFG = TASK / "robonex_walking_v2_env_cfg.py"
 
@@ -198,24 +197,6 @@ def test_joint_friction_order_drift_is_rejected():
         module._layout(env)
 
 
-def _class_terms(tree, name):
-    node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name)
-    return node, [t.targets[0].id for t in node.body if isinstance(t, ast.Assign)]
-
-
-def test_cfg_term_order_matches_this_test_and_every_term_has_a_rule():
-    tree = ast.parse(CFG.read_text())
-    obs = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ObservationsCfg")
-    critic = next(n for n in obs.body if isinstance(n, ast.ClassDef) and n.name == "CriticCfg")
-    base = [t.targets[0].id for t in critic.body if isinstance(t, ast.Assign)]
-    _, extra = _class_terms(tree, "PrivilegedCriticCfg")
-    assert base + extra == [n for n, _ in CRITIC]
-    module = _symmetry()
-    for name in base + extra:
-        assert (name in module._VECTOR_SIGNS or name in module._JOINT_TERMS
-                or name in module._JOINT_MAGNITUDE_TERMS or name in module._FOOT_PAIR_TERMS), name
-
-
 def test_flat_critic_group_holds_only_base_lin_vel():
     tree = ast.parse(CFG.read_text())
     groups = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "CriticCfg"]
@@ -223,7 +204,7 @@ def test_flat_critic_group_holds_only_base_lin_vel():
     terms = [t.targets[0].id for t in groups[0].body if isinstance(t, ast.Assign)]
     assert terms == ["base_lin_vel"]
     tops = [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
-    assert tops.index("RoboNexWalkingV2EduPrivCriticEnvCfg") > tops.index("RoboNexWalkingV2EduEnvCfg")
+    assert not [name for name in tops if "Privileged" in name or "PrivCritic" in name]
 
 
 class _Base:
@@ -244,39 +225,6 @@ def _load(path, names, extra=None):
     return ns
 
 
-def test_base_height_contact_friction_and_delays():
-    ns = _load(OBS, {"base_height_above_feet", "foot_contact", "joint_friction", "randomization_delays"})
-    data = types.SimpleNamespace(
-        root_pos_w=torch.tensor([[0.0, 0.0, 0.95], [0.0, 0.0, 0.80]]),
-        body_pos_w=torch.tensor([[[0, 0, 0.07], [0, 0, 0.12], [0, 0, 0.5]], [[0, 0, 0.20], [0, 0, 0.06], [0, 0, 0.5]]]),
-        joint_dynamic_friction_coeff=torch.arange(24.0).view(2, 12),
-    )
-    sensor = types.SimpleNamespace(data=types.SimpleNamespace(
-        net_forces_w=torch.tensor([[[0, 0, 241.6], [0, 0, 5.0]], [[0, 0, -3.0], [1, 2, 120.8]]])))
-    imu = types.SimpleNamespace(_delay=torch.tensor([2, 6]))
-    action = types.SimpleNamespace(_delay_substeps=torch.tensor([0, 3]))
-    class _Scene(dict):
-        sensors = {"contact_forces": sensor}
-
-    env = types.SimpleNamespace(
-        num_envs=2, device="cpu", scene=_Scene(robot=types.SimpleNamespace(data=data), imu=imu),
-        action_manager=types.SimpleNamespace(get_term=lambda name: action), _joint_observation_delay=torch.tensor([1, 1]),
-    )
-    feet = types.SimpleNamespace(name="robot", body_ids=[0, 1])
-    torch.testing.assert_close(ns["base_height_above_feet"](env, feet), torch.tensor([[0.88], [0.74]]))
-    contact = ns["foot_contact"](env, types.SimpleNamespace(name="contact_forces", body_ids=[0, 1]), weight_n=241.6)
-    torch.testing.assert_close(contact, torch.tensor([[1.0, 0.0, 1.0, 5.0 / 241.6], [0.0, 1.0, 0.0, 0.5]]))
-    with pytest.raises(ValueError):
-        ns["foot_contact"](env, types.SimpleNamespace(name="contact_forces", body_ids=[0, 1]), weight_n=0.0)
-    joints = types.SimpleNamespace(name="robot", joint_ids=PERM)
-    torch.testing.assert_close(ns["joint_friction"](env, joints), data.joint_dynamic_friction_coeff[:, PERM])
-    delays = ns["randomization_delays"](env, types.SimpleNamespace(name="imu"))
-    torch.testing.assert_close(delays, torch.tensor([[1.0, 2.0, 0.0], [1.0, 6.0, 3.0]]))
-    del env._joint_observation_delay
-    with pytest.raises(RuntimeError, match="delayed_joint_state"):
-        ns["randomization_delays"](env, types.SimpleNamespace(name="imu"))
-
-
 def _yaw_quat(q):
     w, x, y, z = q.unbind(-1)
     yaw = torch.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
@@ -290,7 +238,7 @@ def _quat_apply_inverse(q, v):
     return v + w * t + torch.linalg.cross(xyz, t, dim=-1)
 
 
-def test_push_record_in_yaw_frame_and_last_push_reset():
+def test_push_record_in_yaw_frame():
     yaw = math.pi / 2
     quat = torch.tensor([[1.0, 0, 0, 0], [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)], [1.0, 0, 0, 0]])
     data = types.SimpleNamespace(root_vel_w=torch.zeros(3, 6), root_quat_w=quat)
@@ -306,66 +254,14 @@ def test_push_record_in_yaw_frame_and_last_push_reset():
                 "yaw_quat": _yaw_quat})
     env = types.SimpleNamespace(num_envs=3, device="cpu", common_step_counter=100, step_dt=0.02,
                                 scene={"robot": types.SimpleNamespace(data=data)})
-    obs = _load(OBS, {"last_push"})["last_push"]
-    term = obs(types.SimpleNamespace(params={"cap_s": 2.0}), env)
     asset_cfg = types.SimpleNamespace(name="robot")
     ns["push_robot_with_sway_marker"](env, torch.tensor([0, 1]), {}, asset_cfg)
-    env.common_step_counter = 125
-    out = term(env, 2.0)
-    torch.testing.assert_close(out[0], torch.tensor([0.3, -0.2, 0.5]))
-    torch.testing.assert_close(out[1], torch.tensor([-0.2, -0.3, 0.5]), atol=1e-6, rtol=1e-6)
-    torch.testing.assert_close(out[2], torch.tensor([0.0, 0.0, 2.0]))
-    env.common_step_counter = 1000
-    assert term(env, 2.0)[0, 2].item() == 2.0
-    term.reset(torch.tensor([0]))
-    torch.testing.assert_close(term(env, 2.0)[0], torch.tensor([0.0, 0.0, 2.0]))
+    torch.testing.assert_close(env._last_push_dv[0], torch.tensor([0.3, -0.2]))
+    torch.testing.assert_close(env._last_push_dv[1], torch.tensor([-0.2, -0.3]), atol=1e-6, rtol=1e-6)
+    torch.testing.assert_close(env._last_push_dv[2], torch.tensor([0.0, 0.0]))
+    assert env._last_push_step.tolist() == [100, 100, -1]
     assert env._sway_last_push_step.tolist() == [100, 100, -1]
     ns["push_robot_with_sway_marker"](env, torch.tensor([], dtype=torch.long), {}, asset_cfg)
-
-
-def test_episode_draws_read_once_per_reset():
-    calls = []
-    masses = torch.tensor([[11.0, 1.0], [10.7, 1.0]])
-    coms = torch.zeros(2, 2, 7)
-    coms[1, 0, :3] = torch.tensor([0.01, -0.02, 0.0])
-    shapes = torch.zeros(2, 5, 3)
-    shapes[0, :, 0] = torch.tensor([0.9, 0.4, 0.4, 0.7, 0.7])
-    shapes[0, :, 1] = torch.tensor([0.8, 0.3, 0.3, 0.6, 0.6])
-    shapes[1, :, 0] = 0.5
-    shapes[1, :, 1] = 0.5
-    view = types.SimpleNamespace(
-        get_masses=lambda: (calls.append("m"), masses.clone())[1],
-        get_coms=lambda: coms.clone(),
-        get_material_properties=lambda: shapes.clone(),
-        link_paths=[["base", "l_foot", "r_foot"]],
-        max_shapes=5,
-    )
-    counts = {"base": 1, "l_foot": 2, "r_foot": 2}
-    sim_view = types.SimpleNamespace(create_rigid_body_view=lambda p: types.SimpleNamespace(max_shapes=counts[p]))
-    asset = types.SimpleNamespace(root_physx_view=view, _physics_sim_view=sim_view, num_bodies=3,
-                                  data=types.SimpleNamespace(default_mass=torch.tensor([[10.0, 1.0], [10.0, 1.0]])))
-    env = types.SimpleNamespace(num_envs=2, device="cpu", scene={"robot": asset})
-    ns = _load(OBS, {"_body_shape_ranges", "_EpisodeDraw", "_single_body", "base_mass_delta", "base_com_offset",
-                     "foot_friction"})
-    base = types.SimpleNamespace(name="robot", body_ids=[0])
-    mass = ns["base_mass_delta"](types.SimpleNamespace(params={"asset_cfg": base}), env)
-    torch.testing.assert_close(mass(env, base), torch.tensor([[1.0], [0.7]]), atol=1e-6, rtol=1e-6)
-    mass(env, base)
-    assert calls == ["m"]
-    masses[0, 0] = 10.2
-    mass.reset(torch.tensor([0]))
-    torch.testing.assert_close(mass(env, base), torch.tensor([[0.2], [0.7]]), atol=1e-6, rtol=1e-6)
-    assert calls == ["m", "m"]
-    com = ns["base_com_offset"](types.SimpleNamespace(params={"asset_cfg": base}), env)
-    coms[1, 0, :3] = torch.tensor([0.03, -0.02, 0.0])
-    com.reset()
-    torch.testing.assert_close(com(env, base), torch.tensor([[0.0, 0.0, 0.0], [0.02, 0.0, 0.0]]))
-    feet = types.SimpleNamespace(name="robot", body_ids=[1, 2])
-    fric = ns["foot_friction"](types.SimpleNamespace(params={"asset_cfg": feet}), env)
-    torch.testing.assert_close(fric(env, feet), torch.tensor([[0.4, 0.7, 0.3, 0.6], [0.5, 0.5, 0.5, 0.5]]))
-    view.max_shapes = 6
-    with pytest.raises(RuntimeError, match="does not add up"):
-        ns["foot_friction"](types.SimpleNamespace(params={"asset_cfg": feet}), env)
 
 
 ISAAC_DICT = Path.home() / "IsaacLab/source/isaaclab/isaaclab/utils/dict.py"

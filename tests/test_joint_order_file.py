@@ -59,7 +59,7 @@ class TrainJointOrderTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def record(self, usd, names):
-        return self.ns["joint_order_record"]("RoboNex-Walking-V3-v0", usd, tuple(names), ORDER + ["neck_yaw_joint"],
+        return self.ns["joint_order_record"]("RoboNex-Ver3-Locomotion-v0", usd, tuple(names), ORDER + ["neck_yaw_joint"],
                                              ("base_link", "head_link"))
 
     def test_record_fields(self):

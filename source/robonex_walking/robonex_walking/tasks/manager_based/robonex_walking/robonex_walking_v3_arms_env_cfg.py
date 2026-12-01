@@ -13,7 +13,7 @@ from isaaclab.utils import configclass
 
 from . import mdp
 from . import robot_contract_v3 as v3
-from .robonex_walking_v3_env_cfg import ARM_TARGET_MARGIN_RAD, RoboNexWalkingV3EnvCfg
+from .robonex_walking_v3_env_cfg import ARM_TARGET_MARGIN_RAD
 from .robonex_walking_v3_rough_env_cfg import RoboNexWalkingV3RoughEnvCfg
 
 ARM_ACTION_SCALE = 0.25
@@ -97,13 +97,6 @@ def add_arm_actions(cfg) -> None:
         weight=YAW_MOMENTUM_WEIGHT,
         params={"scale": YAW_MOMENTUM_SCALE},
     )
-
-
-@configclass
-class RoboNexWalkingV3ArmsEnvCfg(RoboNexWalkingV3EnvCfg):
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        add_arm_actions(self)
 
 
 @configclass

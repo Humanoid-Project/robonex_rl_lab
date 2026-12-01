@@ -91,7 +91,7 @@ def main(source_root, isaaclab_root, v2_only=False):
     before = class_to_dict(v2.RoboNexWalkingV2EduEnvCfg())
     v3 = importlib.import_module(pkg + ".robonex_walking_v3_env_cfg")
     full = class_to_dict(v3.RoboNexWalkingV3EnvCfg())
-    legs = class_to_dict(v3.RoboNexWalkingV3LegsEnvCfg())
+    legs = class_to_dict(v3.RoboNexWalkingV3EnvCfg(model_variant="legs"))
     after = class_to_dict(v2.RoboNexWalkingV2EduEnvCfg())
     if v2_only:
         json.dump(_encode(before), sys.stdout, sort_keys=True, indent=1)

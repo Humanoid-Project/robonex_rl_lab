@@ -197,8 +197,3 @@ class RoboNexWalkingV3EnvCfg(RoboNexWalkingV2EduEnvCfg):
         self.events.randomize_joint_zero.params["offset_range"] = {
             f"{side}_{role}_joint": (-d * deg, d * deg) for side in ("left", "right") for role, d in zero.items()}
         self.events.randomize_hip_yaw_stiffness.params["stiffness_distribution_params"] = (1.0, 1.0)
-
-
-@configclass
-class RoboNexWalkingV3LegsEnvCfg(RoboNexWalkingV3EnvCfg):
-    model_variant: str = "legs"

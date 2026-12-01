@@ -41,10 +41,13 @@ def saved_yaml(usd, joints):
     return "\n".join(lines) + "\n"
 
 
-def cfg(usd, joints):
+def cfg(usd, joints, arms=False):
+    actions = types.SimpleNamespace(joint_pos=types.SimpleNamespace(joint_names=tuple(joints)))
+    if arms:
+        actions.arm_pos = types.SimpleNamespace(joint_names=("left_elbow_joint", "right_elbow_joint"))
     return types.SimpleNamespace(
         scene=types.SimpleNamespace(robot=types.SimpleNamespace(spawn=types.SimpleNamespace(usd_path=usd))),
-        actions=types.SimpleNamespace(joint_pos=types.SimpleNamespace(joint_names=tuple(joints))))
+        actions=actions)
 
 
 class RobotIdentityTest(unittest.TestCase):
@@ -85,13 +88,40 @@ class RobotIdentityTest(unittest.TestCase):
 
     def test_every_identity_names_a_registered_task(self):
         self.assertEqual(self.effects.TASK_BY_IDENTITY, {
-            ("ver2", "edu"): "RoboNex-Walking-V2-Edu-v0",
-            ("ver3", "full"): "RoboNex-Walking-V3-v0",
-            ("ver3", "legs"): "RoboNex-Walking-V3-Legs-v0",
+            ("ver2", "edu", ("joint_pos",)): "RoboNex-Ver2-Locomotion-v0",
+            ("ver3", "full", ("joint_pos",)): "RoboNex-Ver3-Locomotion-v0",
+            ("ver3", "full", ("arm_pos", "joint_pos")): "RoboNex-Ver3-Locomotion-v1",
         })
         init = (ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/__init__.py").read_text()
         for task in self.effects.TASK_BY_IDENTITY.values():
             self.assertIn('id="%s"' % task, init)
+
+    def test_task_for_identity_is_decided_by_the_saved_action_terms(self):
+        task = self.effects.task_for_identity
+        self.assertEqual(task(("ver2", "edu")), "RoboNex-Ver2-Locomotion-v0")
+        self.assertEqual(task(("ver3", "full"), ["joint_pos"]), "RoboNex-Ver3-Locomotion-v0")
+        self.assertEqual(task(("ver3", "full"), ["joint_pos", "arm_pos"]), "RoboNex-Ver3-Locomotion-v1")
+        self.assertIsNone(task(("ver3", "legs"), ["joint_pos"]))
+        self.assertIsNone(task(("ver2", "edu"), ["joint_pos", "arm_pos"]))
+        self.assertIsNone(task(None))
+
+    def test_action_term_mismatch_names_the_task_of_the_checkpoint(self):
+        arms = saved_yaml(V3_FULL, V3_JOINTS).replace("seed: 43", "  arm_pos:\n    joint_names: !!python/tuple\n"
+                                                      "    - left_elbow_joint\n    - right_elbow_joint\nseed: 43")
+        with self.assertRaises(SystemExit) as raised:
+            self.effects.check_robot_identity(cfg(V3_FULL, V3_JOINTS), cfg(V3_FULL, V3_JOINTS), self.checkpoint(arms))
+        self.assertIn("action terms trained ['arm_pos', 'joint_pos'], task builds ['joint_pos']", str(raised.exception.code))
+        self.assertIn("use --task RoboNex-Ver3-Locomotion-v1", str(raised.exception.code))
+        legs_only = self.checkpoint(saved_yaml(V3_FULL, V3_JOINTS))
+        with self.assertRaises(SystemExit) as raised:
+            self.effects.check_robot_identity(cfg(V3_FULL, V3_JOINTS, arms=True), cfg(V3_FULL, V3_JOINTS, arms=True),
+                                              legs_only)
+        self.assertIn("use --task RoboNex-Ver3-Locomotion-v0", str(raised.exception.code))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            record = self.effects.check_robot_identity(cfg(V3_FULL, V3_JOINTS, arms=True),
+                                                       cfg(V3_FULL, V3_JOINTS, arms=True), self.checkpoint(arms))
+        self.assertEqual(record["trained_robot_identity"], ["ver3", "full"])
 
     def test_same_robot_passes_and_records_both_sides(self):
         record, printed = self.check(V2, V2_JOINTS, V2_3, V2_JOINTS)
@@ -104,11 +134,11 @@ class RobotIdentityTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as raised:
                 self.check(V2, V2_JOINTS, V3_LEGS, V3_JOINTS, cross_plant=cross)
             self.assertIn("ver3/legs", str(raised.exception.code))
-            self.assertIn("--task RoboNex-Walking-V3-Legs-v0", str(raised.exception.code))
+            self.assertIn("no task builds the trained robot", str(raised.exception.code))
             self.assertIn("action joints differ", str(raised.exception.code))
         with self.assertRaises(SystemExit) as raised:
             self.check(V3_FULL, V3_JOINTS, V2, V2_JOINTS, cross_plant=True)
-        self.assertIn("--task RoboNex-Walking-V2-Edu-v0", str(raised.exception.code))
+        self.assertIn("--task RoboNex-Ver2-Locomotion-v0", str(raised.exception.code))
 
     def test_version_mismatch_refuses_with_matching_joint_names(self):
         with self.assertRaises(SystemExit) as raised:
@@ -119,7 +149,7 @@ class RobotIdentityTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as raised:
             self.check(V3_FULL, V3_JOINTS, V3_LEGS, V3_JOINTS)
         self.assertIn("--cross_plant", str(raised.exception.code))
-        self.assertIn("--task RoboNex-Walking-V3-Legs-v0", str(raised.exception.code))
+        self.assertIn("no task builds the trained robot", str(raised.exception.code))
         record, _ = self.check(V3_FULL, V3_JOINTS, V3_LEGS, V3_JOINTS, cross_plant=True)
         self.assertEqual(record["robot_identity"], ["ver3", "full"])
         self.assertEqual(record["trained_robot_identity"], ["ver3", "legs"])

@@ -17,14 +17,14 @@ def main(source_root, isaaclab_root):
     v2 = importlib.import_module(pkg + ".robonex_walking_v2_env_cfg")
     v3 = importlib.import_module(pkg + ".robonex_walking_v3_env_cfg")
     before = {"v2": class_to_dict(v2.RoboNexWalkingV2EduEnvCfg()), "v3": class_to_dict(v3.RoboNexWalkingV3EnvCfg()),
-              "v3_legs": class_to_dict(v3.RoboNexWalkingV3LegsEnvCfg())}
+              "v3_legs": class_to_dict(v3.RoboNexWalkingV3EnvCfg(model_variant="legs"))}
     rough = importlib.import_module(pkg + ".robonex_walking_v3_rough_env_cfg")
     out = {"rough": class_to_dict(rough.RoboNexWalkingV3RoughEnvCfg())}
     for key, value in before.items():
         out[key + "_before"] = value
     out["v2_after"] = class_to_dict(v2.RoboNexWalkingV2EduEnvCfg())
     out["v3_after"] = class_to_dict(v3.RoboNexWalkingV3EnvCfg())
-    out["v3_legs_after"] = class_to_dict(v3.RoboNexWalkingV3LegsEnvCfg())
+    out["v3_legs_after"] = class_to_dict(v3.RoboNexWalkingV3EnvCfg(model_variant="legs"))
     json.dump(stub._encode(out), sys.stdout, sort_keys=True)
 
 

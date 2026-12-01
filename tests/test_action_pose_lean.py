@@ -78,8 +78,8 @@ class LeanPoseContractTests(unittest.TestCase):
         self.assertEqual(self.c.pose_contract("home", "pro")[2], self.c.BASE_HEIGHT)
 
 
-class LeanTaskWiringTests(unittest.TestCase):
-    def test_lean_cfg_sets_the_pose_and_the_base_cfg_defaults_to_home(self):
+class PoseTaskWiringTests(unittest.TestCase):
+    def test_base_cfg_defaults_to_home_and_no_pose_subclass_is_left(self):
         tree = ast.parse((TASK / "robonex_walking_v2_env_cfg.py").read_text())
         classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
 
@@ -90,15 +90,14 @@ class LeanTaskWiringTests(unittest.TestCase):
             return None
 
         self.assertEqual(field("RoboNexWalkingV2EnvCfg", "action_pose"), "home")
-        self.assertEqual(field("RoboNexWalkingV2EduLean25EnvCfg", "action_pose"), "lean25")
-        self.assertEqual(field("RoboNexWalkingV2EduLean25EnvCfg", "variant"), "edu")
         self.assertIsNone(field("RoboNexWalkingV2EduEnvCfg", "action_pose"))
+        self.assertEqual([c for c in classes if field(c, "action_pose") not in (None, "home")], [])
 
-    def test_lean_task_is_registered_with_the_edu_runner(self):
+    def test_no_pose_task_is_registered(self):
         text = (TASK / "__init__.py").read_text()
-        self.assertIn('id="RoboNex-Walking-V2-Edu-Lean25-v0"', text)
-        self.assertIn("robonex_walking_v2_env_cfg:RoboNexWalkingV2EduLean25EnvCfg", text)
-        self.assertIn("rsl_rl_ppo_cfg:V2EduPPORunnerCfg", text)
+        self.assertNotIn("Lean25", text)
+        self.assertIn("robonex_walking_v2_env_cfg:RoboNexWalkingV2EduEnvCfg", text)
+        self.assertFalse(hasattr(export_module(), "POSE_TASKS"))
 
 
 class LeanExportTests(unittest.TestCase):
@@ -140,7 +139,6 @@ class LeanExportTests(unittest.TestCase):
         self.assertEqual(self.export.saved_action_pose(home), "home")
         self.assertEqual(self.infer(lean), ("ver2_edu", "lean25"))
         self.assertEqual(self.export.saved_action_pose(lean), "lean25")
-        self.assertEqual(self.export.POSE_TASKS[("ver2_edu", "lean25")], "RoboNex-Walking-V2-Edu-Lean25-v0")
 
     def test_offsets_that_match_no_pose_are_refused(self):
         path = self.saved_env("home")

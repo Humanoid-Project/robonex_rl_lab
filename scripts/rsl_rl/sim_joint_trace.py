@@ -12,7 +12,7 @@ import os
 from isaaclab.app import AppLauncher
 
 parser = argparse.ArgumentParser(description="Record a sim joint trace comparable to hardware telemetry.")
-parser.add_argument("--task", type=str, default="RoboNex-Walking-V2-Edu-v0")
+parser.add_argument("--task", type=str, default="RoboNex-Ver2-Locomotion-v0")
 parser.add_argument("--num_envs", type=int, default=64)
 parser.add_argument("--checkpoint", type=str, required=True)
 parser.add_argument("--vx", type=float, default=0.0)

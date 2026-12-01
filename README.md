@@ -45,9 +45,9 @@ robonex-walking/
 
 | Task | Model |
 | --- | --- |
-| `RoboNex-Walking-V2-Edu-v0` | `robonex-description` ver2 closed-loop mesh USD |
-| `RoboNex-Walking-V2-Edu-Lean25-v0` | Same model, `lean25` action pose |
-| `RoboNex-Walking-V2-Edu-PrivCritic-v0` | Same model, privileged critic observations |
+| `RoboNex-Ver2-Locomotion-v0` | `robonex-description` ver2 closed-loop mesh USD, flat ground, 12 leg actions |
+| `RoboNex-Ver3-Locomotion-v0` | `robonex-description` ver3 full closed-loop mesh USD, flat ground, 12 leg actions |
+| `RoboNex-Ver3-Locomotion-v1` | Same ver3 model, generated terrain, 12 leg + 10 arm actions |
 
 <br>
 
@@ -100,7 +100,7 @@ cd ~/humanoid_project/robonex-walking
 conda activate isaacsim
 
 python scripts/rsl_rl/train.py \
-  --task RoboNex-Walking-V2-Edu-v0 \
+  --task RoboNex-Ver2-Locomotion-v0 \
   --num_envs 4096 \
   --max_iterations 1000 \
   --seed 42 \
@@ -132,13 +132,13 @@ python scripts/rsl_rl/train.py \
 ```bash
 # Example
 python scripts/rsl_rl/play.py \
-  --task RoboNex-Walking-V2-Edu-v0 \
+  --task RoboNex-Ver2-Locomotion-v0 \
   --num_envs 1 \
   --load_run 2026-10-15_00-00-00_example
 
 # Export only
 python scripts/rsl_rl/play.py \
-  --task RoboNex-Walking-V2-Edu-v0 \
+  --task RoboNex-Ver2-Locomotion-v0 \
   --num_envs 1 \
   --headless \
   --export_only \
@@ -162,7 +162,7 @@ Evaluates one checkpoint on a fixed grid of velocity commands (`fwd_slow`, `fwd_
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
 | - | `--checkpoint` | `Required` | Checkpoint file |
-| - | `--task` | `RoboNex-Walking-V2-Edu-v0` | Gym task id |
+| - | `--task` | `RoboNex-Ver2-Locomotion-v0` | Gym task id |
 | - | `--num_envs` | `512` | Parallel environments |
 | - | `--seed` | `0` | Environment seed |
 | - | `--warmup_steps` | `120` | Steps before measuring |
@@ -200,6 +200,17 @@ python scripts/rsl_rl/eval_commands.py \
   --slew_limit \
   --out eval/example.json \
   --headless
+
+# Ver3 v1 policy on flat ground (terrain task, flat tiles only)
+python scripts/rsl_rl/eval_commands.py \
+  --task RoboNex-Ver3-Locomotion-v1 \
+  --checkpoint logs/rsl_rl/robonex_walking_v3/2026-12-01_00-00-00_example/model_1999.pt \
+  --training_cfg \
+  --slew_limit \
+  --terrain_level 0 \
+  --terrain_type flat \
+  --out eval/example_flat.json \
+  --headless
 ```
 
 <br>
@@ -223,7 +234,7 @@ Records a per-step joint trace in the same column layout as the hardware telemet
 | --- | --- | --- | --- |
 | - | `--checkpoint` | `Required` | Checkpoint file |
 | - | `--out` | `Required` | Trace CSV path |
-| - | `--task` | `RoboNex-Walking-V2-Edu-v0` | Gym task id |
+| - | `--task` | `RoboNex-Ver2-Locomotion-v0` | Gym task id |
 | - | `--num_envs` | `64` | Parallel environments |
 | - | `--env_index` | `0` | Env whose trace is written |
 | - | `--seed` | `0` | Environment seed |
@@ -340,7 +351,7 @@ Sends a zero normalized action, i.e. the action offset (default pose) of each jo
 ```bash
 # Example
 python scripts/zero_agent.py \
-  --task RoboNex-Walking-V2-Edu-v0 \
+  --task RoboNex-Ver2-Locomotion-v0 \
   --num_envs 1
 ```
 
@@ -357,7 +368,7 @@ python scripts/zero_agent.py \
 ```bash
 # Example
 python scripts/random_agent.py \
-  --task RoboNex-Walking-V2-Edu-v0 \
+  --task RoboNex-Ver2-Locomotion-v0 \
   --num_envs 1
 ```
 

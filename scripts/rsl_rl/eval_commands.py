@@ -10,7 +10,7 @@ import os
 from isaaclab.app import AppLauncher
 
 parser = argparse.ArgumentParser(description="Evaluate a RoboNex walking policy per velocity command.")
-parser.add_argument("--task", type=str, default="RoboNex-Walking-V2-Edu-v0")
+parser.add_argument("--task", type=str, default="RoboNex-Ver2-Locomotion-v0")
 parser.add_argument("--num_envs", type=int, default=512)
 parser.add_argument("--checkpoint", type=str, required=True)
 parser.add_argument("--warmup_steps", type=int, default=120)

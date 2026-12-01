@@ -20,11 +20,10 @@ from robonex_common.policy import (
     sha256_file,
 )
 
-TASKS = {"ver2_edu": "RoboNex-Walking-V2-Edu-v0"}
-POSE_TASKS = {("ver2_edu", "lean25"): "RoboNex-Walking-V2-Edu-Lean25-v0"}
+TASKS = {"ver2_edu": "RoboNex-Ver2-Locomotion-v0"}
 DESCRIPTION_MODELS = {"ver2_edu": "ver2/mujoco/robot/edu/scene.xml"}
-VER3_TASKS = {"full": "RoboNex-Walking-V3-v0", "legs": "RoboNex-Walking-V3-Legs-v0"}
-VER3_DESCRIPTION_MODELS = {"full": "ver3/mujoco/robot/full/scene.xml", "legs": "ver3/mujoco/robot/legs/scene.xml"}
+VER3_TASKS = {"full": "RoboNex-Ver3-Locomotion-v0"}
+VER3_DESCRIPTION_MODELS = {"full": "ver3/mujoco/robot/full/scene.xml"}
 ROBOT_MODEL_CHOICES = tuple(sorted({*TASKS, *VER3_MODELS}))
 SCENE_BY_TRAINED_MODEL = {"/ver2-3/": "ver2/mujoco/robot/edu/scene.xml", "/ver2/": "ver2/mujoco/robot/edu/scene.xml"}
 RETIRED_TRAINED_MODELS = ("/ver2-2/",)
@@ -263,7 +262,7 @@ def extra_action_refusal(saved_env, extra):
     terms = ", ".join(f"{name} ({len(joints)} joints)" for name, joints in extra.items())
     return (f"{saved_env}: this policy drives {total} actions ({legs} legs + {terms}); robonex-common has no "
             f"{total}-action robot profile and robonex-deploy cannot run it yet, so no deploy manifest is written. "
-            f"Arms runs (RoboNex-Walking-V3-Arms-v0 / RoboNex-Walking-V3-Arms-Rough-v0) need the arm-action "
+            f"Arms runs (RoboNex-Ver3-Locomotion-v1) need the arm-action "
             f"contract in robonex-common and robonex-deploy first")
 
 
@@ -493,15 +492,11 @@ def main():
     if args.description_model == trained and ver3_variant is None:
         new_pose = abs(DEFAULT_JOINT_POS["l_knee_pitch_joint"] - CURRENT_POSE_KNEE_CRANK) < 1e-12
         check_description_bundle(saved_env, description_sha256, previous=False if new_pose else None)
-    if ver3_variant is not None:
-        if pose != "home":
-            raise SystemExit(f"{saved_env}: ver3 action pose {pose!r} has no training task; only home is exported")
-        pose_task = VER3_TASKS[ver3_variant]
-    else:
-        pose_task = TASKS[args.robot_model] if pose == "home" else POSE_TASKS[(args.robot_model, pose)]
+    if pose != "home":
+        raise SystemExit(f"{saved_env}: action pose {pose!r} has no training task; only home is exported")
+    pose_task = VER3_TASKS[ver3_variant] if ver3_variant is not None else TASKS[args.robot_model]
     if args.task is not None and args.task != pose_task and (
-            pose != "home" or args.task in POSE_TASKS.values() or ver3_variant is not None
-            or args.task in VER3_TASKS.values()):
+            ver3_variant is not None or args.task in VER3_TASKS.values()):
         raise SystemExit(f"--task {args.task}, but the checkpoint was trained with action pose {pose!r} ({pose_task})")
     args.task = args.task or pose_task
     history_length = saved_policy_history(saved_env)

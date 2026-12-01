@@ -119,7 +119,7 @@ class TraceCallOrderTest(unittest.TestCase):
         (run / "params" / "env.yaml").write_text(saved)
         cfg = registry_cfg()
         effects = load_effects()
-        args = types.SimpleNamespace(task="RoboNex-Walking-V2-Edu-v0", device="cpu", num_envs=1,
+        args = types.SimpleNamespace(task="RoboNex-Ver2-Locomotion-v0", device="cpu", num_envs=1,
                                      checkpoint=str(run / "model_999.pt"), registry_cfg=False,
                                      keep_randomization=keep_randomization, set=[],
                                      com_pin=com_pin, com_keep_training=keep_training,

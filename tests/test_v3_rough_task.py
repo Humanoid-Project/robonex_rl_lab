@@ -582,16 +582,13 @@ def _registrations():
     return out
 
 
-def test_registrations_keep_the_existing_tasks_and_add_the_rough_task():
+def test_rough_cfg_is_an_unregistered_base_of_the_terrain_task():
     regs = dict(_registrations())
-    assert list(regs)[:6] == ["RoboNex-Walking-V2-Edu-v0", "RoboNex-Walking-V2-Edu-Lean25-v0",
-                          "RoboNex-Walking-V2-Edu-PrivCritic-v0", "RoboNex-Walking-V3-v0", "RoboNex-Walking-V3-Legs-v0",
-                          "RoboNex-Walking-V3-Rough-v0"]
-    assert "robonex_walking_v3_env_cfg:RoboNexWalkingV3EnvCfg" in regs["RoboNex-Walking-V3-v0"]
-    assert "robonex_walking_v3_env_cfg:RoboNexWalkingV3LegsEnvCfg" in regs["RoboNex-Walking-V3-Legs-v0"]
-    rough = regs["RoboNex-Walking-V3-Rough-v0"]
-    assert "robonex_walking_v3_rough_env_cfg:RoboNexWalkingV3RoughEnvCfg" in rough
-    assert rough.split("rsl_rl_cfg_entry_point")[1] == regs["RoboNex-Walking-V3-v0"].split("rsl_rl_cfg_entry_point")[1]
+    assert "robonex_walking_v3_env_cfg:RoboNexWalkingV3EnvCfg" in regs["RoboNex-Ver3-Locomotion-v0"]
+    assert not any("RoboNexWalkingV3RoughEnvCfg" in kwargs for kwargs in regs.values())
+    arms = _module(TASK / "robonex_walking_v3_arms_env_cfg.py")
+    bases = {n.name: [ast.unparse(b) for b in n.bases] for n in arms.body if isinstance(n, ast.ClassDef)}
+    assert bases["RoboNexWalkingV3ArmsRoughEnvCfg"] == ["RoboNexWalkingV3RoughEnvCfg"]
 
 
 def _decode(obj):

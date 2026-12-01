@@ -33,8 +33,8 @@ def export_module():
     return module
 
 
-def env_dict(model, usd):
-    offsets, scales, clips = action_normalization(0.01, model=model)
+def env_dict(model, usd, pose="home"):
+    offsets, scales, clips = action_normalization(0.01, model=model, pose=pose)
     roll = robot_model(model).foot_roll
     order = robot_model(model).policy_joint_order
     policy = {"concatenate_terms": True, "history_length": 5, "flatten_history_dim": True}
@@ -74,14 +74,14 @@ class Ver3ExportUnitTest(unittest.TestCase):
         cls.export = export_module()
 
     def test_ver3_maps_to_its_free_base_scenes_and_tasks(self):
-        self.assertEqual(self.export.VER3_DESCRIPTION_MODELS["full"], "ver3/mujoco/robot/full/scene.xml")
-        self.assertEqual(self.export.VER3_DESCRIPTION_MODELS["legs"], "ver3/mujoco/robot/legs/scene.xml")
-        self.assertEqual(self.export.VER3_TASKS, {"full": "RoboNex-Walking-V3-v0", "legs": "RoboNex-Walking-V3-Legs-v0"})
+        self.assertEqual(self.export.VER3_DESCRIPTION_MODELS, {"full": "ver3/mujoco/robot/full/scene.xml"})
+        self.assertEqual(self.export.VER3_TASKS, {"full": "RoboNex-Ver3-Locomotion-v0"})
         self.assertIn("ver3", self.export.ROBOT_MODEL_CHOICES)
         self.assertIn("ver2_edu", self.export.ROBOT_MODEL_CHOICES)
 
     def test_ver2_defaults_are_unchanged(self):
-        self.assertEqual(self.export.TASKS, {"ver2_edu": "RoboNex-Walking-V2-Edu-v0"})
+        self.assertEqual(self.export.TASKS, {"ver2_edu": "RoboNex-Ver2-Locomotion-v0"})
+        self.assertFalse(hasattr(self.export, "POSE_TASKS"))
         self.assertEqual(self.export.DESCRIPTION_MODELS, {"ver2_edu": "ver2/mujoco/robot/edu/scene.xml"})
 
     @unittest.skipUnless(DESC.is_dir(), "robonex-description not present")
@@ -128,10 +128,13 @@ class Ver3ExportCliTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_dir(self, model, usd, name, joint_order=None):
+    def run_dir(self, model, usd, name, joint_order=None, pose="home"):
         run = self.root / name
         (run / "params").mkdir(parents=True)
-        (run / "params" / "env.yaml").write_text(yaml.safe_dump(env_dict(model, usd), sort_keys=False))
+        env = env_dict(model, usd, pose)
+        if pose != "home":
+            env["action_pose"] = pose
+        (run / "params" / "env.yaml").write_text(yaml.safe_dump(env, sort_keys=False))
         if joint_order is not None:
             (run / "params" / "joint_order.json").write_text(json.dumps(joint_order))
         (run / "model_1.pt").write_bytes(b"x")
@@ -151,8 +154,8 @@ class Ver3ExportCliTest(unittest.TestCase):
         self.assertIn(text, proc.stderr)
         self.assertFalse(output.exists())
 
-    def test_ver3_full_and_legs_manifests(self):
-        for variant, task in (("full", "RoboNex-Walking-V3-v0"), ("legs", "RoboNex-Walking-V3-Legs-v0")):
+    def test_ver3_full_manifest(self):
+        for variant, task in (("full", "RoboNex-Ver3-Locomotion-v0"),):
             run = self.run_dir("ver3", V3_USD.format(v=variant), f"2026-11-27_00-00-00_WA9s43_{variant}")
             proc, output = self.export(run)
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -171,8 +174,16 @@ class Ver3ExportCliTest(unittest.TestCase):
             self.assertEqual(data["observation_size"], 235)
             self.assertEqual(data["policy_hz"], 50.0)
 
+    def test_ver3_legs_run_has_no_export_task(self):
+        run = self.run_dir("ver3", V3_USD.format(v="legs"), "2026-11-27_00-00-00_WA9s43_legs")
+        self.assert_refused(*self.export(run), "trained on ver3/legs, which no export task covers (full)")
+
+    def test_ver2_lean25_run_has_no_export_task(self):
+        run = self.run_dir("ver2_edu", V2_USD, "2026-11-25_00-00-00_W999s43_lean", pose="lean25")
+        self.assert_refused(*self.export(run), "action pose 'lean25' has no training task; only home is exported")
+
     def test_ver3_with_a_matching_joint_order_record(self):
-        record = {"task": "RoboNex-Walking-V3-v0", "action_joint_names": list(VER3_POLICY_JOINT_ORDER)}
+        record = {"task": "RoboNex-Ver3-Locomotion-v0", "action_joint_names": list(VER3_POLICY_JOINT_ORDER)}
         run = self.run_dir("ver3", V3_USD.format(v="full"), "2026-11-27_00-00-00_WA9s43_rec", record)
         proc, output = self.export(run)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -183,8 +194,8 @@ class Ver3ExportCliTest(unittest.TestCase):
         run = self.run_dir("ver3", V3_USD.format(v="full"), "2026-11-27_00-00-00_WA9s43_bad", record)
         self.assert_refused(*self.export(run), "differs from robonex-common VER3_POLICY_JOINT_ORDER")
 
-    def test_ver3_with_a_record_of_the_other_variant_is_refused(self):
-        record = {"task": "RoboNex-Walking-V3-Legs-v0", "action_joint_names": list(VER3_POLICY_JOINT_ORDER)}
+    def test_ver3_with_a_record_of_another_task_is_refused(self):
+        record = {"task": "RoboNex-Ver3-Locomotion-v1", "action_joint_names": list(VER3_POLICY_JOINT_ORDER)}
         run = self.run_dir("ver3", V3_USD.format(v="full"), "2026-11-27_00-00-00_WA9s43_task", record)
         self.assert_refused(*self.export(run), "but the run's robot is ver3/full")
 
@@ -193,7 +204,7 @@ class Ver3ExportCliTest(unittest.TestCase):
         self.assert_refused(*self.export(run, "--robot-model", "ver2_edu"), "trained as ver3")
         self.assert_refused(*self.export(run, "--description-model", "ver2/mujoco/robot/edu/scene.xml"),
                             "not a model of robot ver3")
-        self.assert_refused(*self.export(run, "--task", "RoboNex-Walking-V2-Edu-v0"), "--task RoboNex-Walking-V2-Edu-v0")
+        self.assert_refused(*self.export(run, "--task", "RoboNex-Ver2-Locomotion-v0"), "--task RoboNex-Ver2-Locomotion-v0")
         self.assert_refused(*self.export(run, "--description-model", "ver3/mujoco/robot/legs/scene.xml"), "trained on")
 
     def test_ver2_checkpoint_exported_as_ver3_is_refused(self):
@@ -201,7 +212,7 @@ class Ver3ExportCliTest(unittest.TestCase):
         self.assert_refused(*self.export(run, "--robot-model", "ver3"), "trained as ver2_edu")
         self.assert_refused(*self.export(run, "--description-model", "ver3/mujoco/robot/full/scene.xml"),
                             "not a model of robot ver2_edu")
-        self.assert_refused(*self.export(run, "--task", "RoboNex-Walking-V3-v0"), "--task RoboNex-Walking-V3-v0")
+        self.assert_refused(*self.export(run, "--task", "RoboNex-Ver3-Locomotion-v0"), "--task RoboNex-Ver3-Locomotion-v0")
 
     def test_arms_run_is_refused(self):
         run = self.run_dir("ver3", V3_USD.format(v="full"), "2026-12-01_00-00-00_WC9s43_arms")
@@ -210,7 +221,7 @@ class Ver3ExportCliTest(unittest.TestCase):
         (run / "params" / "env.yaml").write_text(yaml.safe_dump(env, sort_keys=False))
         proc, output = self.export(run)
         self.assert_refused(proc, output, "this policy drives 22 actions (12 legs + arm_pos (10 joints))")
-        self.assertIn("RoboNex-Walking-V3-Arms-v0", proc.stderr)
+        self.assertIn("RoboNex-Ver3-Locomotion-v1", proc.stderr)
         self.assert_refused(*self.export(run, "--robot-model", "ver3"), "no 22-action robot profile")
 
     def test_ver3_names_with_a_ver2_usd_are_refused(self):
@@ -223,7 +234,7 @@ class Ver3ExportCliTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         data = json.loads(output.read_text())
         self.assertEqual(data["robot_model"], "ver2_edu")
-        self.assertEqual(data["task"], "RoboNex-Walking-V2-Edu-v0")
+        self.assertEqual(data["task"], "RoboNex-Ver2-Locomotion-v0")
         self.assertEqual(data["description_model"], "ver2/mujoco/robot/edu/scene.xml")
         self.assertEqual(tuple(data["joint_order"]), POLICY_JOINT_ORDER)
         PolicyContract.load(output).validate()
@@ -240,7 +251,7 @@ class Ver3ExportCliTest(unittest.TestCase):
         contract = PolicyContract.load(self.root / "policy_manifest.json")
         contract.validate()
         self.assertEqual((contract.robot_model, contract.task, contract.description_model),
-                         ("ver3", "RoboNex-Walking-V3-v0", "ver3/mujoco/robot/full/scene.xml"))
+                         ("ver3", "RoboNex-Ver3-Locomotion-v0", "ver3/mujoco/robot/full/scene.xml"))
 
 
 if __name__ == "__main__":

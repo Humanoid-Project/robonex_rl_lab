@@ -103,3 +103,42 @@ def test_eval_commands_wires_the_terrain_option():
     make = next(line for line, c in calls if c.startswith("gym.make"))
     training = next(line for line, c in calls if c.startswith("apply_training_env_cfg"))
     assert training < first < make
+
+
+ISAACLAB = Path.home() / "IsaacLab/source/isaaclab"
+DESC = ROOT.parent / "robonex-description"
+FLAT_EVAL = """
+import importlib, json, sys
+sys.path.insert(0, sys.argv[1] + "/tests")
+import _cfg_stub_build as stub
+sys.meta_path.insert(0, stub._Finder())
+sys.path[:0] = [sys.argv[1] + "/source/robonex_walking", sys.argv[2]]
+spec = importlib.util.spec_from_file_location("deploy_effects_flat", sys.argv[1] + "/scripts/rsl_rl/deploy_effects.py")
+effects = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(effects)
+arms = importlib.import_module("robonex_walking.tasks.manager_based.robonex_walking.robonex_walking_v3_arms_env_cfg")
+cfg = arms.RoboNexWalkingV3ArmsRoughEnvCfg()
+out = effects.apply_terrain_eval(cfg, sys.argv[3], ["flat"])
+gen = cfg.scene.terrain.terrain_generator
+out["generator"] = {name: type(sub).__name__ for name, sub in gen.sub_terrains.items()}
+out["terrain_curriculum"] = cfg.curriculum.terrain_levels
+json.dump(out, sys.stdout)
+"""
+
+
+@pytest.mark.skipif(not ((ISAACLAB / "isaaclab/utils/dict.py").exists() and (DESC / "ver3/ver3_constants.json").exists()),
+                    reason="Isaac Lab source or robonex-description ver3 missing")
+@pytest.mark.parametrize("level", ["0", "max"])
+def test_flat_eval_of_the_terrain_task_keeps_only_the_flat_tiles(level):
+    import json
+    import subprocess
+    import sys
+
+    proc = subprocess.run([sys.executable, "-c", FLAT_EVAL, str(ROOT), str(ISAACLAB), level],
+                          capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stderr[-4000:]
+    out = json.loads(proc.stdout)
+    assert out["sub_terrains"] == ["flat"]
+    assert out["generator"] == {"flat": "MeshPlaneTerrainCfg"}
+    assert out["row"] == (9 if level == "max" else 0) and out["rows"] == 10
+    assert out["curriculum_disabled"] is True and out["terrain_curriculum"] is None

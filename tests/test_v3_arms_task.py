@@ -76,29 +76,26 @@ def _registrations():
     return out
 
 
-def test_registrations_add_the_two_arms_tasks_after_the_existing_ones():
+def test_registrations_are_exactly_the_three_locomotion_tasks():
     regs = dict(_registrations())
-    assert list(regs) == ["RoboNex-Walking-V2-Edu-v0", "RoboNex-Walking-V2-Edu-Lean25-v0",
-                          "RoboNex-Walking-V2-Edu-PrivCritic-v0", "RoboNex-Walking-V3-v0", "RoboNex-Walking-V3-Legs-v0",
-                          "RoboNex-Walking-V3-Rough-v0", "RoboNex-Walking-V3-Arms-v0", "RoboNex-Walking-V3-Arms-Rough-v0"]
-    assert "robonex_walking_v3_arms_env_cfg:RoboNexWalkingV3ArmsEnvCfg" in regs["RoboNex-Walking-V3-Arms-v0"]
-    assert "robonex_walking_v3_arms_env_cfg:RoboNexWalkingV3ArmsRoughEnvCfg" in regs["RoboNex-Walking-V3-Arms-Rough-v0"]
-    for task in ("RoboNex-Walking-V3-Arms-v0", "RoboNex-Walking-V3-Arms-Rough-v0"):
-        assert "rsl_rl_ppo_cfg:V3ArmsPPORunnerCfg" in regs[task]
-    for task in ("RoboNex-Walking-V3-v0", "RoboNex-Walking-V3-Legs-v0", "RoboNex-Walking-V3-Rough-v0"):
-        assert "rsl_rl_ppo_cfg:V3PPORunnerCfg" in regs[task]
+    assert list(regs) == ["RoboNex-Ver2-Locomotion-v0", "RoboNex-Ver3-Locomotion-v0", "RoboNex-Ver3-Locomotion-v1"]
+    assert "robonex_walking_v2_env_cfg:RoboNexWalkingV2EduEnvCfg" in regs["RoboNex-Ver2-Locomotion-v0"]
+    assert "rsl_rl_ppo_cfg:V2EduPPORunnerCfg" in regs["RoboNex-Ver2-Locomotion-v0"]
+    assert "robonex_walking_v3_env_cfg:RoboNexWalkingV3EnvCfg" in regs["RoboNex-Ver3-Locomotion-v0"]
+    assert "rsl_rl_ppo_cfg:V3PPORunnerCfg" in regs["RoboNex-Ver3-Locomotion-v0"]
+    assert "robonex_walking_v3_arms_env_cfg:RoboNexWalkingV3ArmsRoughEnvCfg" in regs["RoboNex-Ver3-Locomotion-v1"]
+    assert "rsl_rl_ppo_cfg:V3ArmsPPORunnerCfg" in regs["RoboNex-Ver3-Locomotion-v1"]
 
 
-def test_arms_cfg_only_subclasses_the_v3_flat_and_rough_tasks():
+def test_arms_cfg_only_subclasses_the_v3_rough_task():
     tree = ast.parse(ARMS_CFG.read_text())
     classes = {n.name: [ast.unparse(b) for b in n.bases] for n in tree.body if isinstance(n, ast.ClassDef)}
-    assert classes == {"RoboNexWalkingV3ArmsEnvCfg": ["RoboNexWalkingV3EnvCfg"],
-                       "RoboNexWalkingV3ArmsRoughEnvCfg": ["RoboNexWalkingV3RoughEnvCfg"]}
+    assert classes == {"RoboNexWalkingV3ArmsRoughEnvCfg": ["RoboNexWalkingV3RoughEnvCfg"]}
 
 
 @needs_build
 def test_existing_dumps_are_unchanged_by_building_the_arms_tasks(run):
-    for key in ("v2", "v3", "v3_legs", "v3_rough"):
+    for key in ("v2", "v3", "v3_rough"):
         assert run["before"][key] == run["after"][key], key
     assert run["before"]["v2"] == json.loads(GOLDEN.read_text())
 
@@ -113,17 +110,15 @@ def _allowed(key):
 
 @needs_build
 def test_arms_tasks_differ_from_their_base_only_as_registered(run):
-    flat = diff(decode(run["before"]["v3"]), decode(run["arms"]))
-    rough = diff(decode(run["before"]["v3_rough"]), decode(run["arms_rough"]))
+    flat = diff(decode(run["before"]["v3_rough"]), decode(run["arms_rough"]))
     assert flat and all(_allowed(k) for k in flat), sorted(k for k in flat if not _allowed(k))
-    assert flat == rough
     assert flat["events.arm_target"] == ("<absent>", None)
     assert all(old == "<absent>" for k, (old, _) in flat.items() if not k.startswith("events.arm_target"))
 
 
 @needs_build
 def test_arm_twins_copy_the_leg_weights_and_kernels(run):
-    rewards = decode(run["arms"])["rewards"]
+    rewards = decode(run["arms_rough"])["rewards"]
     for name in TWINS:
         leg, arm = rewards[name], rewards[name + "_arms"]
         assert arm["weight"] == leg["weight"], name
@@ -182,7 +177,7 @@ def test_arm_targets_follow_scale_clip_and_the_leg_slew_limiter(run):
 
 
 @needs_build
-@pytest.mark.parametrize("key", ["observations", "observations_rough"])
+@pytest.mark.parametrize("key", ["observations_rough"])
 def test_policy_observation_order_and_sizes(run, key):
     terms = run[key]["policy"]["terms"]
     assert [t["name"] for t in terms] == POLICY_TERMS

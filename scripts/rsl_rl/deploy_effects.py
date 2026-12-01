@@ -361,10 +361,17 @@ def remap_moved_usd(env_cfg):
 ROBOT_IDENTITY_PATTERN = re.compile(r"/robonex[-_]description/(ver\d+(?:-\d+)?)/isaac/([a-z]+)/")
 ROBOT_VERSION_ALIASES = {"ver2-3": "ver2"}
 TASK_BY_IDENTITY = {
-    ("ver2", "edu"): "RoboNex-Walking-V2-Edu-v0",
-    ("ver3", "full"): "RoboNex-Walking-V3-v0",
-    ("ver3", "legs"): "RoboNex-Walking-V3-Legs-v0",
+    ("ver2", "edu", ("joint_pos",)): "RoboNex-Ver2-Locomotion-v0",
+    ("ver3", "full", ("joint_pos",)): "RoboNex-Ver3-Locomotion-v0",
+    ("ver3", "full", ("arm_pos", "joint_pos")): "RoboNex-Ver3-Locomotion-v1",
 }
+
+
+def task_for_identity(identity, action_terms=None):
+    if identity is None:
+        return None
+    terms = tuple(sorted(action_terms)) if action_terms else ("joint_pos",)
+    return TASK_BY_IDENTITY.get((*identity, terms))
 
 
 def robot_identity(usd_path):
@@ -401,7 +408,7 @@ def saved_robot(checkpoint):
     return spawn.get("usd_path"), None if joints is None else [str(n) for n in joints]
 
 
-def robot_identity_issues(live_usd, live_joints, trained_usd, trained_joints, cross_plant=False):
+def robot_identity_issues(live_usd, live_joints, trained_usd, trained_joints, cross_plant=False, trained_terms=None):
     live = robot_identity(live_usd)
     trained = robot_identity(trained_usd)
     refusals = []
@@ -411,7 +418,7 @@ def robot_identity_issues(live_usd, live_joints, trained_usd, trained_joints, cr
     elif live is None:
         warnings.append("evaluated robot unknown (usd_path %r); robot identity not checked" % (live_usd,))
     elif live != trained:
-        suggested = TASK_BY_IDENTITY.get(trained)
+        suggested = task_for_identity(trained, trained_terms)
         hint = "use --task %s" % suggested if suggested else "no task builds the trained robot"
         if live[0].split("-")[0] != trained[0].split("-")[0]:
             refusals.append("checkpoint trained on %s/%s, task builds %s/%s; %s" % (*trained, *live, hint))
@@ -428,13 +435,16 @@ def check_robot_identity(registry_cfg, env_cfg, checkpoint, cross_plant=False):
     trained_usd, trained_joints = saved_robot(checkpoint)
     live_joints = getattr(getattr(getattr(registry_cfg, "actions", None), "joint_pos", None), "joint_names", None)
     live_joints = None if live_joints is None else [str(n) for n in live_joints]
+    saved_terms = saved_action_terms(checkpoint)
     live, trained, refusals, warnings = robot_identity_issues(
-        registry_cfg.scene.robot.spawn.usd_path, live_joints, trained_usd, trained_joints, cross_plant)
+        registry_cfg.scene.robot.spawn.usd_path, live_joints, trained_usd, trained_joints, cross_plant,
+        None if saved_terms is None else list(saved_terms))
     for line in warnings:
         print("[robot identity] %s" % line, flush=True)
-    problem = action_term_set_problem(saved_action_terms(checkpoint), env_cfg_action_terms(registry_cfg))
+    problem = action_term_set_problem(saved_terms, env_cfg_action_terms(registry_cfg))
     if problem is not None:
-        refusals.append(problem)
+        suggested = task_for_identity(trained, None if saved_terms is None else list(saved_terms))
+        refusals.append(problem if suggested is None else "%s; use --task %s" % (problem, suggested))
     if refusals:
         raise SystemExit("robot identity: " + "; ".join(refusals))
     return {
