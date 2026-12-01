@@ -30,7 +30,8 @@ def _robonex_rl_lab_package():
 
 _robonex_rl_lab_package()
 
-from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, resolve_repo
+from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, description_file, description_relative, resolve_repo
+from robonex_rl_lab.assets.robots.robonex import control_gains, robot_model
 from robonex_rl_lab.policy.runtime import ObservationHistory, gait_phase_at
 
 ISAAC_LEG_ARTICULATION_ORDER = (
@@ -70,6 +71,11 @@ SWING_PAIRS = (
 )
 
 NORMALIZER_EPS = 1.0e-2
+ROBOT_MODEL = "ver3"
+
+
+def pd_torque(kp, kd, target, position, velocity, limit):
+    return np.clip(kp * (target - position) - kd * velocity, -limit, limit)
 
 
 class _Loader(yaml.SafeLoader):
@@ -494,6 +500,34 @@ def quaternion_to_rpy(q):
     return roll, pitch, yaw
 
 
+def actuator_kind(mujoco, model, actuator_id):
+    gain = model.actuator_gainprm[actuator_id]
+    bias = model.actuator_biasprm[actuator_id]
+    bias_type = int(model.actuator_biastype[actuator_id])
+    if int(model.actuator_dyntype[actuator_id]) != int(mujoco.mjtDyn.mjDYN_NONE) or \
+            int(model.actuator_gaintype[actuator_id]) != int(mujoco.mjtGain.mjGAIN_FIXED):
+        kind = None
+    elif bias_type == int(mujoco.mjtBias.mjBIAS_NONE) and gain[0] == 1.0 and not np.any(gain[1:3]) \
+            and not np.any(bias[:3]):
+        kind = "motor"
+    elif bias_type == int(mujoco.mjtBias.mjBIAS_AFFINE) and gain[0] > 0.0 and not np.any(gain[1:3]) \
+            and bias[0] == 0.0 and np.isclose(bias[1], -gain[0]) and bias[2] <= 0.0:
+        kind = "position"
+    else:
+        kind = None
+    if kind is None:
+        raise RuntimeError(f"actuator {actuator_id} is neither a torque motor nor a position servo on one joint")
+    return kind
+
+
+def torque_limit(mujoco, model, actuator_id):
+    if actuator_kind(mujoco, model, actuator_id) == "motor":
+        limited, values = model.actuator_ctrllimited[actuator_id], model.actuator_ctrlrange[actuator_id]
+    else:
+        limited, values = model.actuator_forcelimited[actuator_id], model.actuator_forcerange[actuator_id]
+    return float(np.max(np.abs(values))) if limited else math.inf
+
+
 class MujocoPlant:
     def __init__(self, mujoco, model, contract):
         self.mj = mujoco
@@ -540,8 +574,29 @@ class MujocoPlant:
         for a in range(model.nu):
             if model.actuator_trntype[a] != mujoco.mjtTrn.mjTRN_JOINT:
                 raise RuntimeError(f"actuator {a} is not a joint actuator")
-            if not np.isclose(model.actuator_biasprm[a, 1], -model.actuator_gainprm[a, 0]):
-                raise RuntimeError(f"actuator {a} is not a position servo")
+        self.actuator_joints = [mujoco.mj_id2name(model, obj.mjOBJ_JOINT, int(trn[a])) for a in range(model.nu)]
+        self.act_qpos_adr = model.jnt_qposadr[trn].astype(int)
+        self.act_dof_adr = model.jnt_dofadr[trn].astype(int)
+        gains = control_gains(ROBOT_MODEL)
+        missing = [n for n in self.actuator_joints if n not in gains]
+        if missing:
+            raise RuntimeError(f"the rl_lab robot definition ({ROBOT_MODEL}) has no kp/kd for {missing}")
+        self.kp = np.array([gains[n][0] for n in self.actuator_joints], dtype=np.float64)
+        self.kd = np.array([gains[n][1] for n in self.actuator_joints], dtype=np.float64)
+        self.actuator_kinds = [actuator_kind(mujoco, model, a) for a in range(model.nu)]
+        self.limits = np.array([torque_limit(mujoco, model, a) for a in range(model.nu)], dtype=np.float64)
+        unlimited = [n for n, limit in zip(self.actuator_joints, self.limits) if not np.isfinite(limit)]
+        if unlimited:
+            raise RuntimeError(f"actuators on {unlimited} have no torque limit (motor ctrlrange or servo forcerange)")
+        for a, limit in enumerate(self.limits):
+            model.actuator_gainprm[a, :] = 0.0
+            model.actuator_gainprm[a, 0] = 1.0
+            model.actuator_biastype[a] = mujoco.mjtBias.mjBIAS_NONE
+            model.actuator_biasprm[a, :] = 0.0
+            model.actuator_forcelimited[a] = 0
+            model.actuator_ctrlrange[a] = (-limit, limit)
+            model.actuator_ctrllimited[a] = 1
+        self.targets = np.zeros(model.nu, dtype=np.float64)
         self.root_id = required(obj.mjOBJ_JOINT, "root")
         if model.jnt_type[self.root_id] != mujoco.mjtJoint.mjJNT_FREE:
             raise RuntimeError("root is not a free joint")
@@ -557,13 +612,17 @@ class MujocoPlant:
         home = model.key_qpos[self.key_id, self.qpos_adr]
         if not np.allclose(home, contract.offsets, atol=1e-6):
             raise RuntimeError(f"home keyframe leg pose {home} differs from the action offsets {contract.offsets}")
-        self.upper_hold = np.array(model.key_ctrl[self.key_id, self.upper_actuators], dtype=np.float64)
+        hold = robot_model(ROBOT_MODEL).hold_joint_pos
+        unheld = [n for n in self.upper_joints if n not in hold]
+        if unheld:
+            raise RuntimeError(f"the rl_lab robot definition ({ROBOT_MODEL}) has no hold target for {unheld}")
+        self.upper_hold = np.array([hold[n] for n in self.upper_joints], dtype=np.float64)
         upper_home = np.array([model.key_qpos[self.key_id, model.jnt_qposadr[int(trn[a])]] for a in self.upper_actuators])
         if self.upper_hold.size and (np.max(np.abs(self.upper_hold)) > 1e-9 or np.max(np.abs(upper_home)) > 1e-9):
-            raise RuntimeError("upper-body home targets/positions are not the default pose 0")
-        if not np.allclose(model.key_ctrl[self.key_id, self.leg_actuators], contract.offsets, atol=1e-6):
-            raise RuntimeError("home keyframe leg ctrl differs from the action offsets")
+            raise RuntimeError("upper-body hold targets/home positions are not the default pose 0")
         self.held_hold = self.upper_hold[self.held_mask]
+        self.targets[self.leg_actuators] = contract.offsets
+        self.targets[self.upper_actuators] = self.upper_hold
         self.base_id = required(obj.mjOBJ_BODY, "base_link")
         self.floor_id = required(obj.mjOBJ_GEOM, "floor")
         self.foot_ids = tuple(required(obj.mjOBJ_BODY, n) for n in contract.feet)
@@ -582,25 +641,40 @@ class MujocoPlant:
             m.dof_armature[m.jnt_dofadr[m.actuator_trnid[a, 0]]] = values[name]
         return self.upper_armature()
 
+    def torques(self, data):
+        return pd_torque(self.kp, self.kd, self.targets, data.qpos[self.act_qpos_adr], data.qvel[self.act_dof_adr],
+                         self.limits)
+
+    def apply_torques(self, data):
+        torque = self.torques(data)
+        data.ctrl[:] = torque
+        return torque
+
+    def joint_ranges(self):
+        m = self.model
+        return {name: tuple(float(v) for v in m.jnt_range[m.actuator_trnid[a, 0]]) if m.jnt_limited[m.actuator_trnid[a, 0]]
+                else None for a, name in enumerate(self.actuator_joints)}
+
     def gain_table(self):
         m = self.model
         rows = []
-        for name, a, jid in zip(self.c.joint_order, self.leg_actuators, self.joint_ids):
-            dof = m.jnt_dofadr[jid]
-            rows.append({"joint": name, "mujoco": [float(m.actuator_gainprm[a, 0]), float(-m.actuator_biasprm[a, 2]),
-                                                   float(m.actuator_forcerange[a, 1]), float(m.dof_armature[dof])],
-                         "isaac": list(self.c.train_gains.get(name, ())), "motor": self.c.motor_model.get(name)})
-        for name, a in zip(self.upper_joints, self.upper_actuators):
-            jid = m.actuator_trnid[a, 0]
-            dof = m.jnt_dofadr[jid]
-            isaac = None
+        for a, name in enumerate(self.actuator_joints):
+            dof = self.act_dof_adr[a]
+            isaac = self.c.train_gains.get(name)
+            isaac = None if isaac is None else list(isaac)
             for group, (kp, kd, eff, arm, exprs) in self.c.upper_train_gains.items():
                 if any(re.match(e + "$", name) for e in exprs):
                     isaac = [kp, kd, eff, arm]
-            rows.append({"joint": name, "mujoco": [float(m.actuator_gainprm[a, 0]), float(-m.actuator_biasprm[a, 2]),
-                                                   float(m.actuator_forcerange[a, 1]), float(m.dof_armature[dof])],
-                         "isaac": isaac, "mujoco_dof_damping": float(m.dof_damping[dof])})
+            rows.append({"joint": name, "mujoco": [float(self.kp[a]), float(self.kd[a]), float(self.limits[a]),
+                                                   float(m.dof_armature[dof])],
+                         "mjcf_actuator": self.actuator_kinds[a], "isaac": isaac,
+                         "mujoco_dof_damping": float(m.dof_damping[dof])})
         return rows
+
+    def gain_mismatches(self):
+        return [row["joint"] for row in self.gain_table()
+                if row["isaac"] is not None and (abs(row["isaac"][0] - row["mujoco"][0]) > 1e-9
+                                                 or abs(row["isaac"][1] - row["mujoco"][1]) > 1e-9)]
 
     def imu(self, data):
         self.mj.mj_objectVelocity(self.model, data, self.mj.mjtObj.mjOBJ_XBODY, self.base_id, self.velocity, 1)
@@ -705,11 +779,11 @@ class Controller:
         obs = self.observation(data)
         raw = self.actor(obs)
         clipped, targets = self.pipeline.apply(raw[:12])
-        data.ctrl[self.plant.leg_actuators] = targets
-        data.ctrl[self.plant.upper_actuators] = self.plant.upper_hold
+        self.plant.targets[self.plant.leg_actuators] = targets
+        self.plant.targets[self.plant.upper_actuators] = self.plant.upper_hold
         if self.arm_pipeline is not None:
             arm_clipped, arm_targets = self.arm_pipeline.apply(raw[12:])
-            data.ctrl[self.plant.arm_actuators] = arm_targets
+            self.plant.targets[self.plant.arm_actuators] = arm_targets
             clipped = np.concatenate((clipped, arm_clipped))
         self.last_action = clipped
         self.step += 1
@@ -819,6 +893,11 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
     stats = {"root_z_min": math.inf, "roll_abs_max": 0.0, "pitch_abs_max": 0.0, "raw_abs_max": 0.0,
              "constraint_error_max": 0.0, "fall_time_s": None, "fall_cause": None, "left_contact": 0,
              "right_contact": 0, "physics_steps": 0, "policy_steps": 0, "upper_dev_max": 0.0}
+    torque_abs_max = np.zeros(model.nu)
+    torque_at_limit = np.zeros(model.nu)
+    force_over_limit = 0.0
+    leg_error_sum = np.zeros(len(plant.leg_actuators))
+    leg_error_max = np.zeros(len(plant.leg_actuators))
     upper_qadr = model.jnt_qposadr[model.actuator_trnid[plant.held_actuators, 0]] if plant.held_actuators.size else []
     arm_stats = ArmStats(plant, contract) if controller.arm_pipeline is not None else None
     status, reason = "timeout", "duration_reached"
@@ -843,7 +922,14 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
         stats["raw_abs_max"] = max(stats["raw_abs_max"], float(np.max(np.abs(raw))))
         segments.command(command, float(data.time))
         for _ in range(substeps):
+            torque = plant.apply_torques(data)
+            torque_abs_max = np.maximum(torque_abs_max, np.abs(torque))
+            torque_at_limit += np.abs(torque) >= plant.limits - 1e-9
+            leg_error = np.abs(plant.targets[plant.leg_actuators] - data.qpos[plant.qpos_adr])
+            leg_error_sum += leg_error
+            leg_error_max = np.maximum(leg_error_max, leg_error)
             mujoco.mj_step(model, data)
+            force_over_limit = max(force_over_limit, float(np.max(np.abs(data.actuator_force) - plant.limits)))
             controller.record_imu(data)
             stats["physics_steps"] += 1
             if not (np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all()):
@@ -901,6 +987,17 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
         "foot_roll_clip_fraction": p.roll_clipped / max(1, p.calls),
         "physics_steps": stats["physics_steps"], "policy_steps": stats["policy_steps"],
         "segments": segments.rows,
+        "torque": {
+            "law": "clip(kp*(target-q) - kd*dq, +-effort) every MuJoCo step",
+            "abs_max_nm": {name: float(v) for name, v in zip(plant.actuator_joints, torque_abs_max)},
+            "limit_nm": {name: float(v) for name, v in zip(plant.actuator_joints, plant.limits)},
+            "at_limit_fraction": {name: float(v) / n for name, v in zip(plant.actuator_joints, torque_at_limit)},
+            "actuator_force_over_limit_max_nm": force_over_limit,
+        },
+        "leg_tracking_error_rad": {
+            "mean": {name: float(v) / n for name, v in zip(contract.joint_order, leg_error_sum)},
+            "max": {name: float(v) for name, v in zip(contract.joint_order, leg_error_max)},
+        },
         **arms,
     }
 
@@ -965,7 +1062,7 @@ class ArmStats:
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Play a ver3 rsl_rl walking checkpoint in MuJoCo (sim-to-sim).")
     parser.add_argument("--checkpoint", type=Path, required=True, help="rsl_rl model_*.pt inside a run directory")
-    parser.add_argument("--scene", choices=("full", "legs"), default="full")
+    parser.add_argument("--scene", choices=("full",), default="full")
     parser.add_argument("--vx", type=float, default=0.3)
     parser.add_argument("--vy", type=float, default=0.0)
     parser.add_argument("--wz", type=float, default=0.0)
@@ -1007,14 +1104,24 @@ def main(argv=None):
     import mujoco
     root = resolve_repo(DESCRIPTION_REPO_NAMES, "ROBONEX_DESCRIPTION_ROOT", args.description_root,
                         anchors=(Path(__file__),))
-    leg_order, leg_order_source = resolve_leg_order(args.checkpoint.parent, root / "ver3" / "ver3_constants.json")
+    leg_order, leg_order_source = resolve_leg_order(
+        args.checkpoint.parent, root / description_relative(root, description_file("ver3", "constants")))
     contract = RunContract(args.checkpoint.parent, leg_order)
     state = load_state_dict(args.checkpoint)
     actor = ActorMLP(state, contract.agent, contract.observation_size, contract.action_size)
-    scene = root / "ver3" / "mujoco" / "robot" / args.scene / "scene.xml"
+    scene = root / description_relative(root, description_file("ver3", "scene"))
     model = mujoco.MjModel.from_xml_path(str(scene))
     data = mujoco.MjData(model)
     plant = MujocoPlant(mujoco, model, contract)
+    mismatched = plant.gain_mismatches()
+    if mismatched:
+        print(f"Note: the run's env.yaml kp/kd differ from the rl_lab robot definition on {mismatched}; "
+              "the player uses the robot definition", flush=True)
+    ranges = plant.joint_ranges()
+    outside = [n for n, lo, hi in zip(contract.joint_order, contract.clip_low, contract.clip_high)
+               if ranges[n] is not None and (lo < ranges[n][0] - 1e-6 or hi > ranges[n][1] + 1e-6)]
+    if outside:
+        print(f"Note: action target clips of {outside} reach outside the MJCF joint range", flush=True)
     if args.upper_armature == "isaac":
         upper_armature = {"source": "isaac env.yaml scene.robot.actuators.upper_*.armature", "label": "placeholder",
                           "values": plant.set_upper_armature(upper_armature_values(plant.upper_joints,
@@ -1044,6 +1151,7 @@ def main(argv=None):
         "mujoco_version": mujoco.__version__, "mujoco_dt_s": float(model.opt.timestep),
         "policy_dt_s": contract.policy_dt, "isaac_dt_s": contract.sim_dt, "decimation": contract.decimation,
         "nu": int(model.nu), "held_upper_actuators": len(plant.held_actuators),
+        "pd_gains": plant.gain_table(), "pd_gain_source": f"robonex_rl_lab control_gains({ROBOT_MODEL!r})",
         "observation_terms": [f"{n}:{s}x{contract.history_length}" for n, s in contract.terms],
         "observation_size": contract.observation_size, "joint_order": list(contract.joint_order),
         "joint_order_source": leg_order_source,
