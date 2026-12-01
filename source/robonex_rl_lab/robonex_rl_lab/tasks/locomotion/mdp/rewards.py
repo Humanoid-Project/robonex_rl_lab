@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import TYPE_CHECKING
 
 import torch
@@ -567,6 +568,74 @@ def joint_deviation_l1_bounded(
     angle = asset.data.joint_pos[:, asset_cfg.joint_ids] - asset.data.default_joint_pos[:, asset_cfg.joint_ids]
     angle = torch.nan_to_num(angle, nan=2.0, posinf=2.0, neginf=-2.0)
     return _saturate(torch.sum(torch.clamp(torch.abs(angle), max=2.0), dim=1), scale)
+
+
+def _arm_pose_layout(env, asset, joint_ids, joint_weights, swing_joints):
+    key = (id(asset), repr(joint_ids), tuple(sorted(joint_weights.items())), tuple(sorted(swing_joints.items())))
+    cache = getattr(env, "_arm_pose_tracking_layout", None)
+    if cache is not None and cache[0] == key:
+        return cache[1], cache[2]
+    names = _selected(asset.joint_names, joint_ids)
+    weights = []
+    for name in names:
+        matches = [w for pattern, w in joint_weights.items() if re.fullmatch(pattern, name)]
+        if len(matches) != 1:
+            raise ValueError(f"arm pose tracking: joint {name!r} matches {len(matches)} joint_weights patterns, needs 1")
+        weights.append(float(matches[0]))
+    missing = sorted(set(swing_joints) - set(names))
+    if missing:
+        raise ValueError(f"arm pose tracking: swing joints {missing} not in {names}")
+    signs = []
+    for name in names:
+        if name not in swing_joints:
+            signs.append(0.0)
+            continue
+        side = name.split("_", 1)[0]
+        if side not in ("left", "right"):
+            raise ValueError(f"arm pose tracking: swing joint {name!r} has no left_/right_ prefix")
+        phase_sign = -1.0 if side == "left" else 1.0
+        signs.append(float(swing_joints[name]) * phase_sign)
+    weight = torch.tensor(weights, dtype=torch.float32, device=env.device)
+    swing = torch.tensor(signs, dtype=torch.float32, device=env.device)
+    env._arm_pose_tracking_layout = (key, weight, swing)
+    return weight, swing
+
+
+def arm_pose_reference(
+    env: ManagerBasedRLEnv,
+    period: float,
+    amplitude: float,
+    swing: torch.Tensor,
+    speed_ref: float = 0.5,
+    command_name: str = "base_velocity",
+    command_deadband: float = 0.05,
+) -> torch.Tensor:
+    command = env.command_manager.get_command(command_name)
+    command = torch.nan_to_num(command, nan=0.0, posinf=0.0, neginf=0.0)
+    speed = torch.clamp(torch.abs(command[:, 0]) / speed_ref, min=0.0, max=1.0)
+    speed = speed * (torch.linalg.norm(command, dim=1) > command_deadband)
+    cycle = torch.cos(2.0 * math.pi * gait_clock_phase(env, period))
+    return (amplitude * speed * cycle).unsqueeze(1) * swing.unsqueeze(0)
+
+
+def arm_pose_tracking_l2(
+    env: ManagerBasedRLEnv,
+    period: float,
+    joint_weights: dict[str, float],
+    amplitude: float = 0.0,
+    speed_ref: float = 0.5,
+    command_name: str = "base_velocity",
+    command_deadband: float = 0.05,
+    swing_joints: dict[str, float] = {"left_shoulder_pitch_joint": 1.0, "right_shoulder_pitch_joint": -1.0},
+    max_abs: float = 2.0,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    asset: Articulation = env.scene[asset_cfg.name]
+    weight, swing = _arm_pose_layout(env, asset, asset_cfg.joint_ids, joint_weights, swing_joints)
+    angle = asset.data.joint_pos[:, asset_cfg.joint_ids] - asset.data.default_joint_pos[:, asset_cfg.joint_ids]
+    reference = arm_pose_reference(env, period, amplitude, swing, speed_ref, command_name, command_deadband)
+    error = angle - reference.to(angle.dtype)
+    return torch.sum(weight.to(angle.dtype) * _bounded_square(error, max_abs), dim=1)
 
 
 def stand_still_pose_l1(

@@ -97,8 +97,16 @@ ARM_ACTION_CLIPS = {
 }
 ARM_MIRROR_SIGNS = v3.urdf_mirror_signs(v3.ARM_JOINTS)
 
-ARM_DEVIATION_WEIGHT = -0.1
-ARM_DEVIATION_SCALE = 1.0
+ARM_DEVIATION_WEIGHT = -0.5
+ARM_DEVIATION_JOINT_WEIGHTS = {
+    ".*_shoulder_pitch_joint": 4.0,
+    ".*_shoulder_roll_joint": 1.0,
+    ".*_shoulder_yaw_joint": 1.0,
+    ".*_elbow_joint": 1.0,
+    ".*_wrist_roll_joint": 1.0,
+}
+ARM_SWING_AMPLITUDE = 0.0
+ARM_SWING_SPEED_REF = 0.5
 YAW_MOMENTUM_WEIGHT = 0.0
 YAW_MOMENTUM_SCALE = 0.04
 
@@ -154,9 +162,16 @@ def add_arm_actions(cfg) -> None:
 
     r = cfg.rewards
     r.joint_deviation_arms = RewTerm(
-        func=mdp.joint_deviation_l1_bounded,
+        func=mdp.arm_pose_tracking_l2,
         weight=ARM_DEVIATION_WEIGHT,
-        params={"asset_cfg": _arm_joints(), "scale": ARM_DEVIATION_SCALE},
+        params={
+            "asset_cfg": _arm_joints(),
+            "period": policy.gait_phase.params["period"],
+            "joint_weights": dict(ARM_DEVIATION_JOINT_WEIGHTS),
+            "amplitude": ARM_SWING_AMPLITUDE,
+            "speed_ref": ARM_SWING_SPEED_REF,
+            "command_name": "base_velocity",
+        },
     )
     for name, key in ARM_TWIN_TERMS:
         setattr(r, name + "_arms", _arm_twin(getattr(r, name), key))
