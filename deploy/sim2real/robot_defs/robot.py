@@ -3,9 +3,9 @@ from dataclasses import dataclass, field, replace
 
 import robonex_sdk_py
 
-SDK_PIN = "v3.2.1"
-SDK_MIN = (3, 2, 1)
-SDK_BELOW = (3, 3, 0)
+SDK_PIN = "v3.3.0"
+SDK_MIN = (3, 3, 0)
+SDK_BELOW = (3, 4, 0)
 
 
 def sdk_version_problem(version):
@@ -16,7 +16,7 @@ def sdk_version_problem(version):
     if parts is not None and len(parts) == 3 and SDK_MIN <= parts < SDK_BELOW:
         return None
     return (
-        f"robonex-deploy needs robonex-sdk-python >= 3.2.1 and < 3.3.0 (pinned {SDK_PIN} in requirements.txt; "
+        f"robonex-deploy needs robonex-sdk-python >= 3.3.0 and < 3.4.0 (pinned {SDK_PIN} in requirements.txt; "
         f"a newer SDK changes limits and must be re-pinned and re-tested first), "
         f"but robonex-sdk-python {version} is installed ({robonex_sdk_py.__file__}); install {SDK_PIN} first"
     )

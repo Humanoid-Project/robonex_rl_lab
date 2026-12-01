@@ -14,7 +14,7 @@ pip install -r requirements.txt
 ln -s <policy folder> policies
 ```
 
-`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.2.1/README.md). The `robonex-common` checkout (sibling or `ROBONEX_COMMON_ROOT`) is only hashed against the manifest's `common_sha256`, never imported.
+`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.3.0/README.md). The `robonex-common` checkout (sibling or `ROBONEX_COMMON_ROOT`) is only hashed against the manifest's `common_sha256`, never imported.
 
 <br>
 
