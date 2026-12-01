@@ -19,8 +19,8 @@ TERRAIN = TASK / "mdp/terrain.py"
 REWARDS = TASK / "mdp/rewards.py"
 OBSERVATIONS = TASK / "mdp/observations.py"
 WALK_METRICS = TASK / "mdp/walk_metrics.py"
-FLAT_CFG = TASK / "robonex_walking_v2_env_cfg.py"
-ROUGH_CFG = TASK / "robonex_walking_v3_rough_env_cfg.py"
+FLAT_CFG = TASK / "ver2_locomotion_v0_env_cfg.py"
+ROUGH_CFG = TASK / "ver3_locomotion_v1_env_cfg.py"
 INIT = TASK / "__init__.py"
 HELPER = Path(__file__).resolve().parent / "_cfg_stub_build_rough.py"
 GOLDEN = Path(__file__).resolve().parent / "golden/v2_edu_cfg.json"
@@ -546,10 +546,13 @@ def _assigned(cls):
 def test_rough_cfg_only_subclasses_the_flat_and_v3_cfgs():
     tree = _module(ROUGH_CFG)
     imported = {a.asname or a.name for n in tree.body if isinstance(n, ast.ImportFrom)
-                and n.module in ("robonex_walking_v2_env_cfg", "robonex_walking_v3_env_cfg") for a in n.names}
+                and n.module in ("ver2_locomotion_v0_env_cfg", "ver3_locomotion_v0_env_cfg") for a in n.names}
     assert imported == {"CurriculumCfg", "RewardsCfg", "RoboNexWalkingSceneCfg", "TerminationsCfg",
-                        "RoboNexWalkingV3EnvCfg"}
-    for node in ast.walk(tree):
+                        "RoboNexVer3LocomotionV0EnvCfg", "ARM_TARGET_MARGIN_RAD"}
+    arm_helpers = {"_arm_joints", "_arm_twin", "add_arm_actions"}
+    rough_part = [n for n in tree.body if not (isinstance(n, ast.FunctionDef) and n.name in arm_helpers)]
+    assert len(tree.body) - len(rough_part) == len(arm_helpers)
+    for node in (sub for top in rough_part for sub in ast.walk(top)):
         targets = []
         if isinstance(node, ast.Assign):
             targets = node.targets
@@ -584,11 +587,11 @@ def _registrations():
 
 def test_rough_cfg_is_an_unregistered_base_of_the_terrain_task():
     regs = dict(_registrations())
-    assert "robonex_walking_v3_env_cfg:RoboNexWalkingV3EnvCfg" in regs["RoboNex-Ver3-Locomotion-v0"]
-    assert not any("RoboNexWalkingV3RoughEnvCfg" in kwargs for kwargs in regs.values())
-    arms = _module(TASK / "robonex_walking_v3_arms_env_cfg.py")
+    assert "ver3_locomotion_v0_env_cfg:RoboNexVer3LocomotionV0EnvCfg" in regs["RoboNex-Ver3-Locomotion-v0"]
+    assert not any("_RoughTerrainEnvCfg" in kwargs for kwargs in regs.values())
+    arms = _module(TASK / "ver3_locomotion_v1_env_cfg.py")
     bases = {n.name: [ast.unparse(b) for b in n.bases] for n in arms.body if isinstance(n, ast.ClassDef)}
-    assert bases["RoboNexWalkingV3ArmsRoughEnvCfg"] == ["RoboNexWalkingV3RoughEnvCfg"]
+    assert bases["RoboNexVer3LocomotionV1EnvCfg"] == ["_RoughTerrainEnvCfg"]
 
 
 def _decode(obj):
@@ -702,11 +705,11 @@ import _cfg_stub_build as stub
 sys.meta_path.insert(0, stub._Finder())
 sys.path[:0] = [sys.argv[1] + "/source/robonex_walking", sys.argv[2]]
 pkg = "robonex_walking.tasks.manager_based.robonex_walking"
-rough = importlib.import_module(pkg + ".robonex_walking_v3_rough_env_cfg")
+rough = importlib.import_module(pkg + ".ver3_locomotion_v1_env_cfg")
 terrain_mdp = importlib.import_module(pkg + ".mdp.terrain")
 from isaaclab.terrains import TerrainGenerator
 import trimesh
-cfg = rough.RoboNexWalkingV3RoughEnvCfg().scene.terrain.terrain_generator
+cfg = rough._RoughTerrainEnvCfg().scene.terrain.terrain_generator
 np.random.seed(0)
 gen = TerrainGenerator(cfg, device="cpu")
 cols = terrain_mdp.column_sub_terrains(cfg)

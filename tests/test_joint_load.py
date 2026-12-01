@@ -7,7 +7,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1] / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
 REWARDS = ROOT / "mdp/rewards.py"
-ENV_CFG = ROOT / "robonex_walking_v2_env_cfg.py"
+ENV_CFG = ROOT / "ver2_locomotion_v0_env_cfg.py"
 
 LEG_JOINTS = (
     "l_hip_yaw_joint", "l_hip_pitch_joint", "l_hip_roll_joint", "l_knee_pitch_joint",

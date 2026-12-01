@@ -8,7 +8,7 @@ from isaaclab.utils import configclass
 
 from . import mdp
 from . import robot_contract_v3 as v3
-from .robonex_walking_v2_env_cfg import CONTACT_FORCE_LIMIT_BW, GRAVITY, RoboNexWalkingV2EduEnvCfg
+from .ver2_locomotion_v0_env_cfg import CONTACT_FORCE_LIMIT_BW, GRAVITY, RoboNexVer2LocomotionV0EnvCfg
 
 _RENAME = dict(v3.V2_TO_V3)
 
@@ -74,7 +74,7 @@ def _upper_actuators():
 
 
 @configclass
-class RoboNexWalkingV3EnvCfg(RoboNexWalkingV2EduEnvCfg):
+class RoboNexVer3LocomotionV0EnvCfg(RoboNexVer2LocomotionV0EnvCfg):
     model_variant: str = "full"
     feet_body_names: tuple = v3.FEET
 

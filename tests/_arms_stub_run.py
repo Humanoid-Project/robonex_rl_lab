@@ -147,18 +147,18 @@ def main(source_root, isaaclab_root):
     import torch
     from isaaclab.utils import class_to_dict
 
-    v2 = importlib.import_module(PKG + ".robonex_walking_v2_env_cfg")
-    v3cfg = importlib.import_module(PKG + ".robonex_walking_v3_env_cfg")
-    rough = importlib.import_module(PKG + ".robonex_walking_v3_rough_env_cfg")
+    v2 = importlib.import_module(PKG + ".ver2_locomotion_v0_env_cfg")
+    v3cfg = importlib.import_module(PKG + ".ver3_locomotion_v0_env_cfg")
+    rough = importlib.import_module(PKG + ".ver3_locomotion_v1_env_cfg")
     v3 = importlib.import_module(PKG + ".robot_contract_v3")
 
     def take():
-        return {"v2": class_to_dict(v2.RoboNexWalkingV2EduEnvCfg()), "v3": class_to_dict(v3cfg.RoboNexWalkingV3EnvCfg()),
-                "v3_rough": class_to_dict(rough.RoboNexWalkingV3RoughEnvCfg())}
+        return {"v2": class_to_dict(v2.RoboNexVer2LocomotionV0EnvCfg()), "v3": class_to_dict(v3cfg.RoboNexVer3LocomotionV0EnvCfg()),
+                "v3_rough": class_to_dict(rough._RoughTerrainEnvCfg())}
 
     before = take()
-    arms = importlib.import_module(PKG + ".robonex_walking_v3_arms_env_cfg")
-    rough_cfg = arms.RoboNexWalkingV3ArmsRoughEnvCfg()
+    arms = importlib.import_module(PKG + ".ver3_locomotion_v1_env_cfg")
+    rough_cfg = arms.RoboNexVer3LocomotionV1EnvCfg()
     out = {"before": before, "arms_rough": class_to_dict(rough_cfg)}
     out["after"] = take()
     out["observations_rough"] = _observations(rough_cfg)

@@ -80,7 +80,7 @@ class LeanPoseContractTests(unittest.TestCase):
 
 class PoseTaskWiringTests(unittest.TestCase):
     def test_base_cfg_defaults_to_home_and_no_pose_subclass_is_left(self):
-        tree = ast.parse((TASK / "robonex_walking_v2_env_cfg.py").read_text())
+        tree = ast.parse((TASK / "ver2_locomotion_v0_env_cfg.py").read_text())
         classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
 
         def field(cls, name):
@@ -89,14 +89,13 @@ class PoseTaskWiringTests(unittest.TestCase):
                     return ast.literal_eval(node.value)
             return None
 
-        self.assertEqual(field("RoboNexWalkingV2EnvCfg", "action_pose"), "home")
-        self.assertIsNone(field("RoboNexWalkingV2EduEnvCfg", "action_pose"))
+        self.assertEqual(field("RoboNexVer2LocomotionV0EnvCfg", "action_pose"), "home")
         self.assertEqual([c for c in classes if field(c, "action_pose") not in (None, "home")], [])
 
     def test_no_pose_task_is_registered(self):
         text = (TASK / "__init__.py").read_text()
         self.assertNotIn("Lean25", text)
-        self.assertIn("robonex_walking_v2_env_cfg:RoboNexWalkingV2EduEnvCfg", text)
+        self.assertIn("ver2_locomotion_v0_env_cfg:RoboNexVer2LocomotionV0EnvCfg", text)
         self.assertFalse(hasattr(export_module(), "POSE_TASKS"))
 
 

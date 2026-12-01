@@ -14,17 +14,17 @@ def main(source_root, isaaclab_root):
     pkg = "robonex_walking.tasks.manager_based.robonex_walking"
     from isaaclab.utils import class_to_dict
 
-    v2 = importlib.import_module(pkg + ".robonex_walking_v2_env_cfg")
-    v3 = importlib.import_module(pkg + ".robonex_walking_v3_env_cfg")
-    before = {"v2": class_to_dict(v2.RoboNexWalkingV2EduEnvCfg()), "v3": class_to_dict(v3.RoboNexWalkingV3EnvCfg()),
-              "v3_legs": class_to_dict(v3.RoboNexWalkingV3EnvCfg(model_variant="legs"))}
-    rough = importlib.import_module(pkg + ".robonex_walking_v3_rough_env_cfg")
-    out = {"rough": class_to_dict(rough.RoboNexWalkingV3RoughEnvCfg())}
+    v2 = importlib.import_module(pkg + ".ver2_locomotion_v0_env_cfg")
+    v3 = importlib.import_module(pkg + ".ver3_locomotion_v0_env_cfg")
+    before = {"v2": class_to_dict(v2.RoboNexVer2LocomotionV0EnvCfg()), "v3": class_to_dict(v3.RoboNexVer3LocomotionV0EnvCfg()),
+              "v3_legs": class_to_dict(v3.RoboNexVer3LocomotionV0EnvCfg(model_variant="legs"))}
+    rough = importlib.import_module(pkg + ".ver3_locomotion_v1_env_cfg")
+    out = {"rough": class_to_dict(rough._RoughTerrainEnvCfg())}
     for key, value in before.items():
         out[key + "_before"] = value
-    out["v2_after"] = class_to_dict(v2.RoboNexWalkingV2EduEnvCfg())
-    out["v3_after"] = class_to_dict(v3.RoboNexWalkingV3EnvCfg())
-    out["v3_legs_after"] = class_to_dict(v3.RoboNexWalkingV3EnvCfg(model_variant="legs"))
+    out["v2_after"] = class_to_dict(v2.RoboNexVer2LocomotionV0EnvCfg())
+    out["v3_after"] = class_to_dict(v3.RoboNexVer3LocomotionV0EnvCfg())
+    out["v3_legs_after"] = class_to_dict(v3.RoboNexVer3LocomotionV0EnvCfg(model_variant="legs"))
     json.dump(stub._encode(out), sys.stdout, sort_keys=True)
 
 

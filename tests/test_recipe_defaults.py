@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
-CFG = TASK / "robonex_walking_v2_env_cfg.py"
+CFG = TASK / "ver2_locomotion_v0_env_cfg.py"
 AGENT = TASK / "agents/rsl_rl_ppo_cfg.py"
 
 RECIPE = {

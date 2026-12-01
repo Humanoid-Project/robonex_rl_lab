@@ -116,8 +116,8 @@ sys.path[:0] = [sys.argv[1] + "/source/robonex_walking", sys.argv[2]]
 spec = importlib.util.spec_from_file_location("deploy_effects_flat", sys.argv[1] + "/scripts/rsl_rl/deploy_effects.py")
 effects = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(effects)
-arms = importlib.import_module("robonex_walking.tasks.manager_based.robonex_walking.robonex_walking_v3_arms_env_cfg")
-cfg = arms.RoboNexWalkingV3ArmsRoughEnvCfg()
+arms = importlib.import_module("robonex_walking.tasks.manager_based.robonex_walking.ver3_locomotion_v1_env_cfg")
+cfg = arms.RoboNexVer3LocomotionV1EnvCfg()
 out = effects.apply_terrain_eval(cfg, sys.argv[3], ["flat"])
 gen = cfg.scene.terrain.terrain_generator
 out["generator"] = {name: type(sub).__name__ for name, sub in gen.sub_terrains.items()}

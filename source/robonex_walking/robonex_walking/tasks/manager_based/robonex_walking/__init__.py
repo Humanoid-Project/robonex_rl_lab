@@ -16,7 +16,7 @@ gym.register(
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.robonex_walking_v2_env_cfg:RoboNexWalkingV2EduEnvCfg",
+        "env_cfg_entry_point": f"{__name__}.ver2_locomotion_v0_env_cfg:RoboNexVer2LocomotionV0EnvCfg",
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:V2EduPPORunnerCfg",
     },
 )
@@ -26,7 +26,7 @@ gym.register(
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.robonex_walking_v3_env_cfg:RoboNexWalkingV3EnvCfg",
+        "env_cfg_entry_point": f"{__name__}.ver3_locomotion_v0_env_cfg:RoboNexVer3LocomotionV0EnvCfg",
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:V3PPORunnerCfg",
     },
 )
@@ -36,7 +36,7 @@ gym.register(
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.robonex_walking_v3_arms_env_cfg:RoboNexWalkingV3ArmsRoughEnvCfg",
+        "env_cfg_entry_point": f"{__name__}.ver3_locomotion_v1_env_cfg:RoboNexVer3LocomotionV1EnvCfg",
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:V3ArmsPPORunnerCfg",
     },
 )

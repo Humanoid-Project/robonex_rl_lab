@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
 SYMMETRY = TASK / "mdp/symmetry.py"
 REWARDS = TASK / "mdp/rewards.py"
-CFG = TASK / "robonex_walking_v2_env_cfg.py"
+CFG = TASK / "ver2_locomotion_v0_env_cfg.py"
 
 JOINT_ORDER = [
     "l_hip_yaw_joint", "r_hip_yaw_joint", "l_hip_pitch_joint", "r_hip_pitch_joint",

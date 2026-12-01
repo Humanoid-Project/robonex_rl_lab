@@ -85,14 +85,14 @@ def main(source_root, isaaclab_root, v2_only=False):
     sys.meta_path.insert(0, _Finder())
     sys.path[:0] = [source_root, isaaclab_root]
     pkg = "robonex_walking.tasks.manager_based.robonex_walking"
-    v2 = importlib.import_module(pkg + ".robonex_walking_v2_env_cfg")
+    v2 = importlib.import_module(pkg + ".ver2_locomotion_v0_env_cfg")
     from isaaclab.utils import class_to_dict
 
-    before = class_to_dict(v2.RoboNexWalkingV2EduEnvCfg())
-    v3 = importlib.import_module(pkg + ".robonex_walking_v3_env_cfg")
-    full = class_to_dict(v3.RoboNexWalkingV3EnvCfg())
-    legs = class_to_dict(v3.RoboNexWalkingV3EnvCfg(model_variant="legs"))
-    after = class_to_dict(v2.RoboNexWalkingV2EduEnvCfg())
+    before = class_to_dict(v2.RoboNexVer2LocomotionV0EnvCfg())
+    v3 = importlib.import_module(pkg + ".ver3_locomotion_v0_env_cfg")
+    full = class_to_dict(v3.RoboNexVer3LocomotionV0EnvCfg())
+    legs = class_to_dict(v3.RoboNexVer3LocomotionV0EnvCfg(model_variant="legs"))
+    after = class_to_dict(v2.RoboNexVer2LocomotionV0EnvCfg())
     if v2_only:
         json.dump(_encode(before), sys.stdout, sort_keys=True, indent=1)
         sys.stdout.write("\n")

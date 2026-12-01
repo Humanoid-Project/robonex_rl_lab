@@ -9,7 +9,7 @@ import torch
 REWARDS = Path(__file__).resolve().parents[1] / (
     "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/mdp/rewards.py"
 )
-ENV_CFG = REWARDS.parents[1] / "robonex_walking_v2_env_cfg.py"
+ENV_CFG = REWARDS.parents[1] / "ver2_locomotion_v0_env_cfg.py"
 
 
 class Base:

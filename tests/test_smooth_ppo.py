@@ -18,7 +18,7 @@ PKG = ROOT / "source/robonex_walking/robonex_walking"
 TASK = PKG / "tasks/manager_based/robonex_walking"
 SMOOTH = PKG / "algorithms/smooth_ppo.py"
 SYMMETRY = TASK / "mdp/symmetry.py"
-ENV_CFG = TASK / "robonex_walking_v2_env_cfg.py"
+ENV_CFG = TASK / "ver2_locomotion_v0_env_cfg.py"
 AGENT_CFG = TASK / "agents/rsl_rl_ppo_cfg.py"
 CONTRACT = TASK / "robot_contract_v2.py"
 

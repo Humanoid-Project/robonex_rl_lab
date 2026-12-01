@@ -7,7 +7,7 @@ from pathlib import Path
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/robonex_walking_v2_env_cfg.py"
+CFG = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking/ver2_locomotion_v0_env_cfg.py"
 EFFECTS = ROOT / "scripts/rsl_rl/deploy_effects.py"
 
 

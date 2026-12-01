@@ -779,7 +779,7 @@ class CurriculumCfg:
 
 
 @configclass
-class RoboNexWalkingV2EnvCfg(ManagerBasedRLEnvCfg):
+class RoboNexVer2LocomotionV0EnvCfg(ManagerBasedRLEnvCfg):
     variant: str = "edu"
     action_pose: str = "home"
     foot_origin_rest_height: float = FOOT_ORIGIN_REST_HEIGHT
@@ -821,8 +821,3 @@ class RoboNexWalkingV2EnvCfg(ManagerBasedRLEnvCfg):
             self.scene.robot.init_state.pos = (0.0, 0.0, height)
         mass = VARIANT_MASS_KG[self.variant]
         self.rewards.feet_contact_force.params["threshold"] = round(CONTACT_FORCE_LIMIT_BW * mass * GRAVITY, 1)
-
-
-@configclass
-class RoboNexWalkingV2EduEnvCfg(RoboNexWalkingV2EnvCfg):
-    variant: str = "edu"

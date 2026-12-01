@@ -142,7 +142,7 @@ class WindowGateTests(unittest.TestCase):
             self.levels(env, torch.arange(4), gate="windowed")
 
     def test_the_env_cfg_keeps_the_legacy_gate(self):
-        src = (TASK / "robonex_walking_v2_env_cfg.py").read_text()
+        src = (TASK / "ver2_locomotion_v0_env_cfg.py").read_text()
         self.assertIn("CurrTerm(func=mdp.lin_vel_cmd_levels)", src)
         node = next(n for n in ast.parse((TASK / "mdp/curriculums.py").read_text()).body
                     if getattr(n, "name", None) == "lin_vel_cmd_levels")

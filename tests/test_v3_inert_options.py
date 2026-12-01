@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
 EVENTS = TASK / "mdp/events.py"
 REWARDS = TASK / "mdp/rewards.py"
-V2_CFG = TASK / "robonex_walking_v2_env_cfg.py"
-V3_CFG = TASK / "robonex_walking_v3_env_cfg.py"
+V2_CFG = TASK / "ver2_locomotion_v0_env_cfg.py"
+V3_CFG = TASK / "ver3_locomotion_v0_env_cfg.py"
 V3_CONTRACT = TASK / "robot_contract_v3.py"
 CONSTANTS = Path(os.environ.get("ROBONEX_DESCRIPTION_ROOT", ROOT.parent / "robonex-description")) / "ver3/ver3_constants.json"
 ARMS = tuple(f"{side}_{role}_joint" for side in ("left", "right")
@@ -46,7 +46,7 @@ def arm_limits():
 
 def cfg_tree():
     tree = ast.parse(V3_CFG.read_text())
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "RoboNexWalkingV3EnvCfg")
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "RoboNexVer3LocomotionV0EnvCfg")
     consts = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
               if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id.isupper()
               and not n.targets[0].id.startswith("_")}

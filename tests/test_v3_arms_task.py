@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "source/robonex_walking"
 TASK = SOURCE / "robonex_walking/tasks/manager_based/robonex_walking"
 INIT = TASK / "__init__.py"
-ARMS_CFG = TASK / "robonex_walking_v3_arms_env_cfg.py"
+ARMS_CFG = TASK / "ver3_locomotion_v1_env_cfg.py"
 REWARDS = TASK / "mdp/rewards.py"
 ACTIONS = TASK / "mdp/actions.py"
 SYMMETRY = TASK / "mdp/symmetry.py"
@@ -79,18 +79,22 @@ def _registrations():
 def test_registrations_are_exactly_the_three_locomotion_tasks():
     regs = dict(_registrations())
     assert list(regs) == ["RoboNex-Ver2-Locomotion-v0", "RoboNex-Ver3-Locomotion-v0", "RoboNex-Ver3-Locomotion-v1"]
-    assert "robonex_walking_v2_env_cfg:RoboNexWalkingV2EduEnvCfg" in regs["RoboNex-Ver2-Locomotion-v0"]
+    assert "ver2_locomotion_v0_env_cfg:RoboNexVer2LocomotionV0EnvCfg" in regs["RoboNex-Ver2-Locomotion-v0"]
     assert "rsl_rl_ppo_cfg:V2EduPPORunnerCfg" in regs["RoboNex-Ver2-Locomotion-v0"]
-    assert "robonex_walking_v3_env_cfg:RoboNexWalkingV3EnvCfg" in regs["RoboNex-Ver3-Locomotion-v0"]
+    assert "ver3_locomotion_v0_env_cfg:RoboNexVer3LocomotionV0EnvCfg" in regs["RoboNex-Ver3-Locomotion-v0"]
     assert "rsl_rl_ppo_cfg:V3PPORunnerCfg" in regs["RoboNex-Ver3-Locomotion-v0"]
-    assert "robonex_walking_v3_arms_env_cfg:RoboNexWalkingV3ArmsRoughEnvCfg" in regs["RoboNex-Ver3-Locomotion-v1"]
+    assert "ver3_locomotion_v1_env_cfg:RoboNexVer3LocomotionV1EnvCfg" in regs["RoboNex-Ver3-Locomotion-v1"]
     assert "rsl_rl_ppo_cfg:V3ArmsPPORunnerCfg" in regs["RoboNex-Ver3-Locomotion-v1"]
 
 
-def test_arms_cfg_only_subclasses_the_v3_rough_task():
+def test_v1_cfg_has_one_public_env_cfg_on_the_private_rough_base():
     tree = ast.parse(ARMS_CFG.read_text())
     classes = {n.name: [ast.unparse(b) for b in n.bases] for n in tree.body if isinstance(n, ast.ClassDef)}
-    assert classes == {"RoboNexWalkingV3ArmsRoughEnvCfg": ["RoboNexWalkingV3RoughEnvCfg"]}
+    env_cfgs = {name: bases for name, bases in classes.items() if name.endswith("EnvCfg")}
+    assert env_cfgs == {"_RoughTerrainEnvCfg": ["RoboNexVer3LocomotionV0EnvCfg"],
+                        "RoboNexVer3LocomotionV1EnvCfg": ["_RoughTerrainEnvCfg"]}
+    assert set(classes) - set(env_cfgs) == {"RoboNexWalkingRoughSceneCfg", "RoughRewardsCfg", "RoughTerminationsCfg",
+                                            "RoughCurriculumCfg"}
 
 
 @needs_build

@@ -11,8 +11,8 @@ import torch
 ROOT = Path(os.environ.get("ROBONEX_WALKING_ROOT", Path(__file__).resolve().parents[1]))
 TASK = ROOT / "source/robonex_walking/robonex_walking/tasks/manager_based/robonex_walking"
 EVENTS = TASK / "mdp/events.py"
-V2_CFG = TASK / "robonex_walking_v2_env_cfg.py"
-V3_CFG = TASK / "robonex_walking_v3_env_cfg.py"
+V2_CFG = TASK / "ver2_locomotion_v0_env_cfg.py"
+V3_CFG = TASK / "ver3_locomotion_v0_env_cfg.py"
 V3_CONTRACT = TASK / "robot_contract_v3.py"
 DESC = Path(os.environ.get("ROBONEX_DESCRIPTION_ROOT", ROOT.parent / "robonex-description"))
 CONSTANTS = DESC / "ver3/ver3_constants.json"
@@ -289,7 +289,7 @@ class NeckTargetTest(unittest.TestCase):
 
 def v3_post_init():
     tree = ast.parse(V3_CFG.read_text())
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "RoboNexWalkingV3EnvCfg")
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "RoboNexVer3LocomotionV0EnvCfg")
     return tree, cls
 
 
