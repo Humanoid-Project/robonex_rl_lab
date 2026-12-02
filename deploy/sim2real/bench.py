@@ -5,8 +5,8 @@ from pathlib import Path
 import time
 
 import can
-from robonex_sdk_py.robot.buses import bus_map_path
-from robonex_sdk_py.robot.joints import ACTUATED_JOINTS, ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID
+from robonex_sdk_py.robot.buses import CAN_BITRATE, bus_map_path
+from robonex_sdk_py.robot.joints import ACTUATED_JOINTS, ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_HARDWARE_NAME, MOTOR_BY_ID
 from robonex_sdk_py.robstride.specs import MOTOR_SPECS
 
 from robot_defs.robot import CONTROL_GAINS_BY_ID, VER3, VER3_MODELS
@@ -28,9 +28,8 @@ MOTOR_BY_NAME = {
     for motor_id, joint_name in model.names_by_id.items()
     for name in (joint_name, joint_name.removesuffix("_joint"))
 }
-MOTOR_BY_NAME.update({joint.hardware_name: joint for joint in ALL_MOTORS})
+MOTOR_BY_NAME.update(MOTOR_BY_HARDWARE_NAME)
 SYS_NET = Path("/sys/class/net")
-CAN_BITRATE = 1000000
 FOREIGN_TRAFFIC_WAIT_S = 0.5
 FOREIGN_HAND_CHECK = "ps -eo pid,lstart,tty,args | grep -E 'python|candump|cansend' | grep -v grep"
 PLACEHOLDER_LIMIT_MOTOR_IDS = tuple(sorted(motor_id for motor_id in MOTOR_BY_ID if motor_id not in JOINT_BY_ID))

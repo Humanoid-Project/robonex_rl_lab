@@ -61,7 +61,7 @@ JOINT_CONTROL_GAINS = {
     "shoulder_roll": (40.0, 2.0),
     "shoulder_yaw": (40.0, 2.0),
     "elbow": (40.0, 2.0),
-    "wrist_yaw": (10.0, 0.5),
+    "wrist_roll": (10.0, 0.5),
 }
 MOTOR_PHYSICS = {
     "rs02": {

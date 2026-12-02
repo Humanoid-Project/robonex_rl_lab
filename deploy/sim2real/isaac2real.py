@@ -57,6 +57,7 @@ from robonex_can import (
     joint_names_by_id,
     motor_ids_by_name,
 )
+from robonex_sdk_py.robot.buses import CAN_BITRATE
 from robonex_sdk_py.robot.joints import ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID, motor_ids_by_channel
 from robonex_sdk_py.robstride.specs import RATED_TORQUE
 from robonex_sdk_py.sensors.imu import DEFAULT_IMU_BAUDRATE, DEFAULT_IMU_PORT, MOUNT_ROLL_DEG
@@ -254,7 +255,7 @@ class MechPosReader(threading.Thread):
         except OSError as error:
             self.notes.append(
                 f"[{self.channel}] open failed: {error}  "
-                f"(sudo ip link set {self.channel} up type can bitrate 1000000)"
+                f"(sudo ip link set {self.channel} up type can bitrate {CAN_BITRATE})"
             )
             return
         motors = {
