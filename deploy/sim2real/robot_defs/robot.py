@@ -16,7 +16,7 @@ def sdk_version_problem(version):
     if parts is not None and len(parts) == 3 and SDK_MIN <= parts < SDK_BELOW:
         return None
     return (
-        f"robonex-deploy needs robonex-sdk-python >= 3.3.0 and < 3.4.0 (pinned {SDK_PIN} in requirements.txt; "
+        f"deploy needs robonex-sdk-python >= 3.3.0 and < 3.4.0 (pinned {SDK_PIN} in requirements.txt; "
         f"a newer SDK changes limits and must be re-pinned and re-tested first), "
         f"but robonex-sdk-python {version} is installed ({robonex_sdk_py.__file__}); install {SDK_PIN} first"
     )

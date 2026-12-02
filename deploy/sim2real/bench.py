@@ -14,7 +14,7 @@ from robot_defs.robot import CONTROL_GAINS_BY_ID, VER3, VER3_MODELS
 VARIANT_IDS = {name: tuple(model.motor_ids) for name, model in VER3_MODELS.items()}
 ROBOT_VARIANTS = {name: name for name in VARIANT_IDS}
 VER2_NAMES = ("ver2", "ver2_edu", "edu", "ver2_pro", "ver2_max", "pro", "max")
-VER2_NOTE = "not driven by robonex-deploy on robonex-sdk-python 3 (one robot generation per SDK major; Ver.3 only)"
+VER2_NOTE = "not driven by deploy on robonex-sdk-python 3 (one robot generation per SDK major; Ver.3 only)"
 LEG_MOTOR_IDS = tuple(joint.motor_id for joint in ACTUATED_JOINTS)
 GROUP_ORDER = ("left_leg", "right_leg", "head", "left_arm", "right_arm")
 GROUP_ALIASES = {

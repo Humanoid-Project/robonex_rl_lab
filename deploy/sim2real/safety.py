@@ -1,6 +1,6 @@
-"""Shared hardware-facing helpers for the sim_to_real teaching tools.
+"""Shared hardware-facing helpers for the deploy tools.
 
-mujoco_to_real.py and joint_probe.py drive the real motors through these; the
+isaac2real.py and the etc/mujoco_real_bridge scripts drive the real motors through these; the
 per-script speed/accel caps stay in the scripts themselves.
 """
 from __future__ import annotations

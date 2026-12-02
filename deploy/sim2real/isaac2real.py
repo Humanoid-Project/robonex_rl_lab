@@ -10,7 +10,6 @@ import math
 import os
 import platform
 import select
-import signal
 import socket
 import subprocess
 import sys
@@ -1390,7 +1389,7 @@ def hardware_model_refusal(contract):
     if contract.robot_model == HARDWARE_ROBOT_MODEL:
         return None
     return (
-        f"robot_model {contract.robot_model} is not deployed on the robot: robonex-deploy on robonex-sdk-python 3 "
+        f"robot_model {contract.robot_model} is not deployed on the robot: deploy on robonex-sdk-python 3 "
         f"drives only {HARDWARE_ROBOT_MODEL} (Ver.2 policies are not deployed with SDK 3). No CAN bus was opened"
     )
 
