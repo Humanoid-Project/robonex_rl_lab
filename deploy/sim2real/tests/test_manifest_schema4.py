@@ -5,7 +5,7 @@ from dataclasses import fields
 import pytest
 import robonex_sdk_py
 
-from manifest_v4 import fixture, restamp_schema4, spec
+from manifest_v4 import fixture, spec
 from robot_defs import contract as contract_module
 from robot_defs.contract import OPTIONAL_FIELDS, PolicyContract
 from test_policy_to_real_timing import POLICY_TO_REAL, load_module, make_contract
@@ -158,14 +158,6 @@ def test_non_finite_gain_is_refused(name, value):
     data[name][3] = value
     with pytest.raises(ValueError, match="non-finite"):
         PolicyContract.from_dict(json.loads(json.dumps(data)))
-
-
-def test_restamp_turns_a_schema_3_manifest_into_the_fixture_shape():
-    old = {key: value for key, value in fixture().items() if key not in ("sdk_version", "sdk_commit", "motor_ids", "kp", "kd")}
-    old.update(schema_version=3, training_source="x")
-    restamped = restamp_schema4(old)
-    assert set(restamped) == set(fixture())
-    PolicyContract.from_dict(restamped)
 
 
 def test_installed_sdk_commit_is_a_commit_or_unknown():

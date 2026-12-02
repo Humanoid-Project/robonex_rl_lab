@@ -8,13 +8,12 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from manifest_v4 import restamp_schema4
 from robot_defs.robot import action_normalization
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "sim2sim/isaac2mujoco.py"
-VER3_POLICY = "2026-11-30_WA4s44E_v3full_w197_2k_c280_iter1999"
+VER3_POLICY = "2026-12-02_WA4s44E_v3full_w197_2k_schema4_iter1999"
 
 
 def load(path, name):
@@ -102,7 +101,7 @@ def rollout(module, tmp_path, name, duration=3.6, **overrides):
             description, ("robots/ver3_description/mjcf/scene_full.xml", "ver3/mujoco/robot/full/scene.xml"))
     except FileNotFoundError as error:
         pytest.skip(f"robonex-description ver3 full scene not found: {error}")
-    manifest = restamp_schema4(json.loads(policy.with_name("policy_manifest.json").read_text()))
+    manifest = json.loads(policy.with_name("policy_manifest.json").read_text())
     offsets, scales, clips = action_normalization(0.01, model=manifest["robot_model"])
     manifest["action_offsets"] = [offsets[name] for name in manifest["joint_order"]]
     manifest["action_scales"] = [scales[name] for name in manifest["joint_order"]]
