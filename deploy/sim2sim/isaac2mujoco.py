@@ -24,11 +24,10 @@ sys.path.insert(0, str(ROOT / "sim2real"))
 sys.path.insert(0, str(ROOT / "sim2sim"))
 from robot_defs.contract import (
     PolicyContract,
-    common_source_sha256,
     mujoco_bundle_sha256,
     sha256_file,
 )
-from robot_defs.paths import DESCRIPTION_REPO_NAMES, common_root, git_commit, resolve_repo
+from robot_defs.paths import DESCRIPTION_REPO_NAMES, git_commit, resolve_repo
 from robot_defs.robot import control_gains, robot_model
 from robot_defs.runtime import (
     OBSERVATION_TERM_SIZES,
@@ -881,19 +880,8 @@ def parse_args():
                 f"Note: robonex-description commit {actual_description_commit[:7]} differs from the manifest's "
                 f"{args.contract.description_commit[:7]}, but the MuJoCo model bundle is identical"
             )
-        checkout = common_root(anchors=(ROOT,))
-        actual_common_commit = git_commit(checkout)
-        actual_common_sha256 = common_source_sha256(checkout)
-        if actual_common_sha256 != args.contract.common_sha256:
-            parser.error(
-                f"robonex-common checkout source mismatch: manifest={args.contract.common_sha256}, "
-                f"checkout={actual_common_sha256} ({checkout})"
-            )
-        if actual_common_commit != args.contract.common_commit:
-            print(
-                f"Note: robonex-common commit {actual_common_commit[:7]} differs from the manifest's "
-                f"{args.contract.common_commit[:7]}, but the checkout source is identical"
-            )
+        for line in args.contract.sdk_notes():
+            print(line)
         args.model = description_root / description_path
     except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

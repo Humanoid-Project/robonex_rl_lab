@@ -6,7 +6,6 @@
 cd ~/humanoid_project
 git clone https://github.com/Humanoid-Project/robonex_rl_lab.git
 git clone https://github.com/Humanoid-Project/robonex_description.git robonex-description
-git clone --branch v2.8.0 https://github.com/Humanoid-Project/robonex_sdk_python.git robonex-common
 cd robonex_rl_lab/deploy
 python3 -m venv .venv
 source .venv/bin/activate
@@ -14,7 +13,7 @@ pip install -r requirements.txt
 ln -s <policy folder> policies
 ```
 
-`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.3.0/README.md). The `robonex-common` checkout (sibling or `ROBONEX_COMMON_ROOT`) is only hashed against the manifest's `common_sha256`, never imported.
+`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.3.0/README.md). Policy manifests are schema 4 (`sim2real/robot_defs/manifest_schema4.json`); schema 3 is refused.
 
 <br>
 
@@ -64,7 +63,6 @@ deploy/
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `ROBONEX_DESCRIPTION_ROOT` | No | Sibling `robonex-description` | robonex-description checkout for the MuJoCo scenes |
-| `ROBONEX_COMMON_ROOT` | No | Sibling `robonex-common` | robonex-common checkout hashed against `common_sha256` |
 | `ROBONEX_METRICS_BASELINE` | No | - | Unmodified `isaac2mujoco.py` for the trace append-only check |
 
 ```bash
@@ -82,7 +80,7 @@ python -m pytest -q sim2real/tests
 
 ### `isaac2mujoco.py`
 
-Runs a Ver.3 policy in MuJoCo with the deploy PD (`robot_defs` kp/kd per motor ID) on the 12 policy joints and the 12 held arm/neck joints. The manifest next to the policy is checked first (policy file, MuJoCo bundle, action contract, `robonex-common` source); a non-`ver3` manifest is refused.
+Runs a Ver.3 policy in MuJoCo with the deploy PD (`robot_defs` kp/kd per motor ID) on the 12 policy joints and the 12 held arm/neck joints. The manifest next to the policy is checked first (policy file, MuJoCo bundle, action contract, SDK minor, motor IDs, kp/kd); a non-`ver3` manifest is refused.
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |

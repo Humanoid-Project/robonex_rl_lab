@@ -11,6 +11,7 @@ import robonex_can
 import safety
 from robot_defs.robot import robot_model
 from robot_defs.contract import PolicyContract
+from manifest_v4 import restamp_schema4
 from test_policy_to_real_timing import POLICY_TO_REAL, load_module, make_contract
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +24,7 @@ def ver3_contract():
     path = VER3_POLICY / "policy_manifest.json"
     if not path.is_file():
         pytest.skip(f"ver3 candidate manifest not present: {path}")
-    return PolicyContract.from_dict(json.loads(path.read_text()))
+    return PolicyContract.from_dict(restamp_schema4(json.loads(path.read_text())))
 
 
 @pytest.fixture(scope="module")

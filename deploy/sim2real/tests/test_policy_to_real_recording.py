@@ -113,7 +113,7 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
         events.append("close")
         return original_close(self)
 
-    monkeypatch.setattr(module, "verify_common_source", lambda contract: None)
+    monkeypatch.setattr(module, "report_sdk", lambda contract: None)
     opened = []
 
     def open_hardware(ids, interface, host_id):
@@ -260,6 +260,7 @@ def test_full_deploy_records_every_phase_and_closes_after_brake(modules, monkeyp
 
     meta = load_meta(run.path)
     assert meta["files"]["arrays"].endswith("_arrays.npz")
+    assert (meta["sdk_version"], meta["sdk_commit"]) == (run.contract.sdk_version, run.contract.sdk_commit)
     first, second = sorted(run.motors)[:2]
     params = meta["preflight_parameters"]
     assert params[str(first)] == {"limit_torque_nm": 17.0, "limit_cur_a": 23.0, "vbus_v": 48.2,

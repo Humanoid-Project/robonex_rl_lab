@@ -12,6 +12,7 @@ from test_policy_to_real_timing import make_contract, modules  # noqa: F401
 ROOT = Path(__file__).resolve().parents[2]
 VER2_C280 = ROOT / "policies" / "2026-11-30_W195s43E_v24k_w181_jd12_lim240_jz2_c280_iter1999"
 LOAD_REFUSAL = "robot_model ver2_edu is not supported: deploy runs Ver.3 policies only"
+SCHEMA3_REFUSAL = "policy manifest schema 3 is no longer supported"
 GATE_REFUSAL = "Ver.2 policies are not deployed with SDK 3"
 
 
@@ -21,7 +22,7 @@ def _no_hardware(ptr, monkeypatch, called):
 
     monkeypatch.setattr(can, "Bus", refuse)
     monkeypatch.setattr(ptr, "open_hardware", refuse)
-    monkeypatch.setattr(ptr, "verify_common_source", refuse)
+    monkeypatch.setattr(ptr, "report_sdk", refuse)
     monkeypatch.setattr(ptr, "run_read", lambda *a: called.append("read") or 0)
     monkeypatch.setattr(ptr, "run_deploy", lambda *a: called.append("deploy") or 0)
 
@@ -79,10 +80,10 @@ def test_real_ver2_c280_manifest_is_refused_through_main(modules, monkeypatch, c
     assert ptr.main(["--policy", str(policy)]) == 1
     assert ptr.main(["--policy", str(policy), "--read"]) == 1
     out = capsys.readouterr().out
-    assert called == [] and out.count(LOAD_REFUSAL) == 2
+    assert called == [] and out.count(SCHEMA3_REFUSAL) == 2
 
 
-def test_main_reaches_the_run_without_a_common_version_gate(modules, tmp_path, monkeypatch, capsys):
+def test_main_reaches_the_run_without_a_version_gate(modules, tmp_path, monkeypatch, capsys):
     _, ptr = modules
     reached = []
     monkeypatch.setattr(ptr, "run_logged", lambda args: reached.append(args.policy) or 0)
@@ -90,7 +91,7 @@ def test_main_reaches_the_run_without_a_common_version_gate(modules, tmp_path, m
         monkeypatch.setattr(ptr, name, getattr(ptr, name))
     policy = tmp_path / "policy.onnx"
     policy.write_bytes(b"")
-    assert not hasattr(ptr, "robonex_common") and not hasattr(ptr, "zero_head_refusal")
+    assert not hasattr(ptr, "zero_head_refusal")
     assert ptr.main(["--policy", str(policy)]) == 0
     assert len(reached) == 1
     with pytest.raises(SystemExit) as info:

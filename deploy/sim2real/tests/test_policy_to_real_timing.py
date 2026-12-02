@@ -76,19 +76,20 @@ def modules():
 
 def make_contract():
     from robot_defs.robot import robot_model
-    from robot_defs.contract import PolicyContract
-    from robot_defs.robot import action_normalization
+    from robot_defs.contract import PolicyContract, installed_sdk_commit, sdk_motor_ids
+    from robot_defs.robot import action_normalization, control_gains
+    import robonex_sdk_py
 
     roll = robot_model("ver3").foot_roll
     joint_order = list(robot_model("ver3").policy_joint_order)
     offsets, scales, clips = action_normalization(model="ver3")
+    gains = control_gains("ver3")
     return PolicyContract.from_dict({
-        "schema_version": 3,
+        "schema_version": 4,
         "task": "RoboNex-Walking-V3-v0",
         "policy_file": "policy.onnx",
         "policy_sha256": "0" * 64,
         "description_sha256": "0" * 64,
-        "common_sha256": "0" * 64,
         "training_sha256": "0" * 64,
         "description_model": "robots/ver3_description/mjcf/scene_full.xml",
         "joint_order": joint_order,
@@ -104,12 +105,16 @@ def make_contract():
         "action_size": 12,
         "policy_hz": 50.0,
         "description_commit": "0" * 40,
-        "common_commit": "0" * 40,
         "training_commit": "0" * 40,
         "robot_model": "ver3",
         "foot_roll_limit": 0.0 if roll is None else roll.limit,
         "foot_roll_coeffs": [] if roll is None else list(roll.coeffs),
         "foot_roll_pairs": [] if roll is None else [list(p) for p in roll.pairs],
+        "sdk_version": robonex_sdk_py.__version__,
+        "sdk_commit": installed_sdk_commit(),
+        "motor_ids": list(sdk_motor_ids(joint_order)),
+        "kp": [gains[name][0] for name in joint_order],
+        "kd": [gains[name][1] for name in joint_order],
     })
 
 
@@ -471,7 +476,7 @@ def run_deploy_until_enable(module, monkeypatch, driver_class, telemetry):
     import robonex_can
 
     monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
-    monkeypatch.setattr(module, "verify_common_source", lambda contract: None)
+    monkeypatch.setattr(module, "report_sdk", lambda contract: None)
     monkeypatch.setattr(module, "check_foreign_traffic", lambda ids, interface, allow=False: [])
     monkeypatch.setattr(module, "open_hardware", lambda ids, interface, host_id: ({}, {}, {}))
     monkeypatch.setattr(module, "stop_idle_motors", lambda buses, ids, host_id: [])

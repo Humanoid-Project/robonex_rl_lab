@@ -183,8 +183,8 @@ def log_attitude(rr, log, numeric):
 
 def meta_markdown(meta, path):
     lines = [f"# {path.name}", ""]
-    for key in ("task", "robot_model", "policy_file", "policy_sha256", "training_commit", "common_commit",
-                "written_utc", "command", "held_at_zero"):
+    for key in ("task", "robot_model", "policy_file", "policy_sha256", "training_commit", "sdk_version",
+                "sdk_commit", "written_utc", "command", "held_at_zero"):
         if key in meta:
             lines.append(f"- **{key}**: `{meta[key]}`")
     settings = meta.get("settings") or {}

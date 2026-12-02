@@ -2,17 +2,61 @@ import hashlib
 import json
 import math
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from importlib import metadata
 from pathlib import Path
 
-from robonex_sdk_py.robot.joints import JOINT_BY_ID
+import robonex_sdk_py
+from robonex_sdk_py.robot.joints import ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID
+from robonex_sdk_py.robstride.specs import MOTOR_SPECS
 
-from .robot import action_normalization, robot_model
+from .robot import action_normalization, control_gains, robot_model
 
 ACTION_CONTRACT_TOLERANCE_RAD = 1.0e-9
-SUPPORTED_SCHEMAS = (3,)
-CURRENT_SCHEMA = 3
+GAIN_TOLERANCE = 1.0e-9
+SUPPORTED_SCHEMAS = (4,)
+CURRENT_SCHEMA = 4
 SUPPORTED_ROBOT_MODELS = ("ver3",)
+SDK_DISTRIBUTION = "robonex-sdk-python"
+UNKNOWN_SDK_COMMIT = "unknown"
+OPTIONAL_FIELDS = ("action_pose",)
+
+
+def unsupported_schema_message(schema_version):
+    if schema_version == 3:
+        return (
+            "policy manifest schema 3 is no longer supported: it carries the retired training-source hash. "
+            "Re-export the policy with the schema-4 exporter (robonex_rl_lab scripts/export_policy_manifest.py), "
+            "which records sdk_version, sdk_commit, motor_ids, kp and kd instead"
+        )
+    return f"unsupported policy manifest schema: {schema_version} (deploy reads schema {CURRENT_SCHEMA} only)"
+
+
+def sdk_major_minor(version):
+    parts = str(version).split(".")
+    try:
+        return int(parts[0]), int(parts[1])
+    except (IndexError, ValueError):
+        raise ValueError(f"sdk_version {version!r} is not a MAJOR.MINOR.PATCH version") from None
+
+
+def installed_sdk_commit():
+    try:
+        direct_url = json.loads(metadata.distribution(SDK_DISTRIBUTION).read_text("direct_url.json") or "{}")
+    except (metadata.PackageNotFoundError, ValueError):
+        return UNKNOWN_SDK_COMMIT
+    return str(direct_url.get("vcs_info", {}).get("commit_id") or UNKNOWN_SDK_COMMIT)
+
+
+def sdk_motor_ids(joint_order):
+    by_hardware_name = {joint.hardware_name: joint.motor_id for joint in ALL_MOTORS}
+    motor_ids = []
+    for name in joint_order:
+        hardware_name = str(name).removesuffix("_joint")
+        if hardware_name not in by_hardware_name:
+            raise ValueError(f"joint {name} has no motor in robonex-sdk-python (hardware name {hardware_name})")
+        motor_ids.append(by_hardware_name[hardware_name])
+    return tuple(motor_ids)
 
 
 def parse_observation_terms(terms):
@@ -43,7 +87,6 @@ class PolicyContract:
     policy_file: str
     policy_sha256: str
     description_sha256: str
-    common_sha256: str
     training_sha256: str
     description_model: str
     joint_order: tuple[str, ...]
@@ -56,33 +99,27 @@ class PolicyContract:
     action_size: int
     policy_hz: float
     description_commit: str
-    common_commit: str
     training_commit: str
-    robot_model: str = "ver3"
-    foot_roll_limit: float = 0.0
-    foot_roll_coeffs: tuple[float, ...] = ()
-    foot_roll_pairs: tuple[tuple[str, str, float], ...] = ()
+    robot_model: str
+    foot_roll_limit: float
+    foot_roll_coeffs: tuple[float, ...]
+    foot_roll_pairs: tuple[tuple[str, str, float], ...]
+    sdk_version: str
+    sdk_commit: str
+    motor_ids: tuple[int, ...]
+    kp: tuple[float, ...]
+    kd: tuple[float, ...]
     action_pose: str = "home"
 
     @classmethod
     def from_dict(cls, data):
         schema_version = int(data.get("schema_version", 0))
         if schema_version not in SUPPORTED_SCHEMAS:
-            raise ValueError(f"unsupported policy manifest schema: {schema_version}")
-        extra = {}
-        if schema_version >= 3:
-            try:
-                extra = dict(
-                    robot_model=str(data["robot_model"]),
-                    foot_roll_limit=float(data["foot_roll_limit"]),
-                    foot_roll_coeffs=tuple(float(value) for value in data["foot_roll_coeffs"]),
-                    foot_roll_pairs=tuple(
-                        (str(pair[0]), str(pair[1]), float(pair[2])) for pair in data["foot_roll_pairs"]
-                    ),
-                    action_pose=str(data.get("action_pose", "home")),
-                )
-            except KeyError as error:
-                raise ValueError(f"policy manifest is missing field: {error.args[0]}") from error
+            raise ValueError(unsupported_schema_message(schema_version))
+        known = {field.name for field in fields(cls)}
+        unknown = sorted(set(data) - known)
+        if unknown:
+            raise ValueError(f"policy manifest has fields schema {schema_version} does not define: {', '.join(unknown)}")
         try:
             contract = cls(
                 schema_version=schema_version,
@@ -90,7 +127,6 @@ class PolicyContract:
                 policy_file=str(data["policy_file"]),
                 policy_sha256=str(data["policy_sha256"]),
                 description_sha256=str(data["description_sha256"]),
-                common_sha256=str(data["common_sha256"]),
                 training_sha256=str(data["training_sha256"]),
                 description_model=str(data["description_model"]),
                 joint_order=tuple(data["joint_order"]),
@@ -103,9 +139,17 @@ class PolicyContract:
                 action_size=int(data["action_size"]),
                 policy_hz=float(data["policy_hz"]),
                 description_commit=str(data["description_commit"]),
-                common_commit=str(data["common_commit"]),
                 training_commit=str(data["training_commit"]),
-                **extra,
+                robot_model=str(data["robot_model"]),
+                foot_roll_limit=float(data["foot_roll_limit"]),
+                foot_roll_coeffs=tuple(float(value) for value in data["foot_roll_coeffs"]),
+                foot_roll_pairs=tuple((str(pair[0]), str(pair[1]), float(pair[2])) for pair in data["foot_roll_pairs"]),
+                sdk_version=str(data["sdk_version"]),
+                sdk_commit=str(data["sdk_commit"]),
+                motor_ids=tuple(int(value) for value in data["motor_ids"]),
+                kp=tuple(float(value) for value in data["kp"]),
+                kd=tuple(float(value) for value in data["kd"]),
+                action_pose=str(data.get("action_pose", "home")),
             )
         except KeyError as error:
             raise ValueError(f"policy manifest is missing field: {error.args[0]}") from error
@@ -119,7 +163,7 @@ class PolicyContract:
 
     def validate(self):
         if self.schema_version not in SUPPORTED_SCHEMAS:
-            raise ValueError(f"unsupported policy manifest schema: {self.schema_version}")
+            raise ValueError(unsupported_schema_message(self.schema_version))
         numbers = (
             *self.action_offsets,
             *self.action_scales,
@@ -128,6 +172,8 @@ class PolicyContract:
             self.policy_hz,
             self.foot_roll_limit,
             *self.foot_roll_coeffs,
+            *self.kp,
+            *self.kd,
         )
         if not all(math.isfinite(value) for value in numbers):
             raise ValueError("policy manifest contains a non-finite number (NaN or infinity)")
@@ -148,7 +194,6 @@ class PolicyContract:
         for name, value in (
             ("policy_sha256", self.policy_sha256),
             ("description_sha256", self.description_sha256),
-            ("common_sha256", self.common_sha256),
             ("training_sha256", self.training_sha256),
         ):
             if len(value) != 64 or any(character not in "0123456789abcdef" for character in value.lower()):
@@ -204,6 +249,53 @@ class PolicyContract:
                     "The policy was trained against a different joint definition, so its "
                     "actions map to different targets now. Retrain and export a new manifest."
                 )
+        self.validate_sdk()
+
+    def validate_sdk(self):
+        installed = robonex_sdk_py.__version__
+        if sdk_major_minor(self.sdk_version) != sdk_major_minor(installed):
+            raise ValueError(
+                f"policy was exported with robonex-sdk-python {self.sdk_version}, but {installed} is installed: "
+                "a different SDK minor may change limits and gains; re-export the policy on this SDK"
+            )
+        if not self.sdk_commit:
+            raise ValueError("sdk_commit must be a commit id or \"unknown\"")
+        for name, values in (("motor_ids", self.motor_ids), ("kp", self.kp), ("kd", self.kd)):
+            if len(values) != len(self.joint_order):
+                raise ValueError(f"{name} has {len(values)} entries, joint_order has {len(self.joint_order)}")
+        expected_ids = sdk_motor_ids(self.joint_order)
+        if tuple(self.motor_ids) != expected_ids:
+            raise ValueError(
+                f"motor_ids mismatch: manifest {list(self.motor_ids)}, robonex-sdk-python {list(expected_ids)} "
+                "for the same joint_order"
+            )
+        gains = control_gains(self.robot_model)
+        for name, motor_id, kp, kd in zip(self.joint_order, self.motor_ids, self.kp, self.kd):
+            spec = MOTOR_SPECS[MOTOR_BY_ID[motor_id].motor_model]
+            if not (0.0 <= kp <= spec.kp_max and 0.0 <= kd <= spec.kd_max):
+                raise ValueError(
+                    f"gain out of range for {name}: kp={kp}, kd={kd}; {spec.name} allows "
+                    f"kp 0..{spec.kp_max}, kd 0..{spec.kd_max}"
+                )
+            want_kp, want_kd = gains[name]
+            if abs(kp - want_kp) > GAIN_TOLERANCE or abs(kd - want_kd) > GAIN_TOLERANCE:
+                raise ValueError(
+                    f"gain mismatch for {name}: manifest kp/kd=({kp}, {kd}), deploy control gains=({want_kp}, {want_kd}). "
+                    "The policy was trained with other gains than deploy commands"
+                )
+
+    def sdk_notes(self):
+        installed = robonex_sdk_py.__version__
+        installed_commit = installed_sdk_commit()
+        notes = [
+            f"SDK         : manifest robonex-sdk-python {self.sdk_version} (commit {self.sdk_commit}), "
+            f"installed {installed} (commit {installed_commit})"
+        ]
+        if self.sdk_version != installed:
+            notes.append(f"Note: SDK patch differs (manifest {self.sdk_version}, installed {installed}); same minor, accepted")
+        if self.sdk_commit == UNKNOWN_SDK_COMMIT:
+            notes.append("Warning: the manifest's sdk_commit is unknown (exported from an editable or local SDK install)")
+        return notes
 
     def to_dict(self):
         data = {
@@ -212,7 +304,6 @@ class PolicyContract:
             "policy_file": self.policy_file,
             "policy_sha256": self.policy_sha256,
             "description_sha256": self.description_sha256,
-            "common_sha256": self.common_sha256,
             "training_sha256": self.training_sha256,
             "description_model": self.description_model,
             "joint_order": list(self.joint_order),
@@ -225,18 +316,19 @@ class PolicyContract:
             "action_size": self.action_size,
             "policy_hz": self.policy_hz,
             "description_commit": self.description_commit,
-            "common_commit": self.common_commit,
             "training_commit": self.training_commit,
+            "robot_model": self.robot_model,
+            "foot_roll_limit": self.foot_roll_limit,
+            "foot_roll_coeffs": list(self.foot_roll_coeffs),
+            "foot_roll_pairs": [list(pair) for pair in self.foot_roll_pairs],
+            "sdk_version": self.sdk_version,
+            "sdk_commit": self.sdk_commit,
+            "motor_ids": list(self.motor_ids),
+            "kp": list(self.kp),
+            "kd": list(self.kd),
         }
-        if self.schema_version >= 3:
-            data.update(
-                robot_model=self.robot_model,
-                foot_roll_limit=self.foot_roll_limit,
-                foot_roll_coeffs=list(self.foot_roll_coeffs),
-                foot_roll_pairs=[list(pair) for pair in self.foot_roll_pairs],
-            )
-            if self.action_pose != "home":
-                data["action_pose"] = self.action_pose
+        if self.action_pose != "home":
+            data["action_pose"] = self.action_pose
         return data
 
     def save(self, path):
@@ -290,16 +382,6 @@ def python_source_sha256(repo_root, relative_roots):
         elif source.is_dir():
             paths.extend(source.rglob("*.py"))
     return sha256_paths(paths, repo_root)
-
-
-COMMON_SOURCE = "src/robonex_common"
-
-
-def common_source_sha256(common_root):
-    common_root = Path(common_root).resolve()
-    if not (common_root / COMMON_SOURCE).is_dir():
-        raise FileNotFoundError(f"{common_root} is not a robonex-common checkout: {COMMON_SOURCE} is missing")
-    return python_source_sha256(common_root, (COMMON_SOURCE,))
 
 
 def mujoco_bundle_sha256(description_root, description_model):

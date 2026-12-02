@@ -101,7 +101,7 @@ def run_deploy_to_open(module, monkeypatch, root, sleep, allow=False):
     import robonex_can
 
     monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
-    monkeypatch.setattr(module, "verify_common_source", lambda contract: None)
+    monkeypatch.setattr(module, "report_sdk", lambda contract: None)
     monkeypatch.setattr(module, "check_foreign_traffic",
                         functools.partial(bench.check_foreign_traffic, sys_net=root, sleep=sleep))
     monkeypatch.setattr(module, "open_hardware", open_hardware)
