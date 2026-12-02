@@ -1,6 +1,10 @@
 import argparse
+import importlib.metadata
 import importlib.util
+import json
+import math
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -17,7 +21,6 @@ def _robonex_rl_lab_package():
 _robonex_rl_lab_package()
 
 from robonex_rl_lab.assets.robots.paths import (
-    COMMON_REPO_NAMES,
     DESCRIPTION_REPO_NAMES,
     current_description_path,
     description_file,
@@ -37,8 +40,10 @@ from robonex_rl_lab.assets.robots.robonex import (
 from robonex_rl_lab.assets.robots.ver2 import DEFAULT_JOINT_POS, POLICY_JOINT_ORDER
 from robonex_rl_lab.assets.robots.ver3 import POLICY_JOINT_ORDER as VER3_POLICY_JOINT_ORDER
 from robonex_rl_lab.policy.contract import (
+    CURRENT_SCHEMA,
     PolicyContract,
     mujoco_bundle_sha256,
+    policy_motor_ids,
     python_source_sha256,
     sha256_file,
 )
@@ -418,12 +423,79 @@ def infer_robot_model(saved_env, offsets, scales, clips, tolerance=1.0e-9, model
     return matches[0]
 
 
-def common_source_roots(common_root):
-    packages = sorted(path.parent.relative_to(common_root).as_posix()
-                      for path in (Path(common_root) / "src").glob("*/__init__.py"))
-    if len(packages) != 1:
-        raise SystemExit(f"{common_root}/src: expected exactly one Python package for common_sha256, found {packages}")
-    return tuple(packages)
+SDK_DISTRIBUTION = "robonex-sdk-python"
+GAIN_RANDOMIZATION_FUNC = "randomize_actuator_gains"
+
+
+def sdk_identity():
+    import robonex_sdk_py
+
+    distribution = importlib.metadata.distribution(SDK_DISTRIBUTION)
+    version = distribution.version
+    if version != robonex_sdk_py.__version__:
+        raise SystemExit(f"{SDK_DISTRIBUTION} metadata says {version}, but robonex_sdk_py.__version__ is "
+                         f"{robonex_sdk_py.__version__} ({robonex_sdk_py.__file__})")
+    text = distribution.read_text("direct_url.json")
+    data = json.loads(text) if text else {}
+    commit = str((data.get("vcs_info") or {}).get("commit_id") or "unknown")
+    installed = Path(distribution.locate_file("robonex_sdk_py/__init__.py")).resolve()
+    if commit != "unknown" and installed != Path(robonex_sdk_py.__file__).resolve():
+        print(f"WARNING: robonex_sdk_py is imported from {robonex_sdk_py.__file__}, not from the installed "
+              f"{SDK_DISTRIBUTION} {version}; sdk_commit recorded as unknown")
+        commit = "unknown"
+    if commit == "unknown":
+        print(f"WARNING: {SDK_DISTRIBUTION} {version} has no recorded git commit (editable or local install); "
+              "sdk_commit is 'unknown'")
+    return version, commit
+
+
+def _saved_gain(value, name, field, saved_env, group):
+    if isinstance(value, dict):
+        if name in value:
+            return float(value[name])
+        matches = [gain for pattern, gain in value.items() if re.fullmatch(str(pattern), name)]
+        if len(matches) != 1:
+            raise SystemExit(f"{saved_env}: actuator {group} {field} names {name} {len(matches)} times; expected once")
+        value = matches[0]
+    if value is None:
+        raise SystemExit(f"{saved_env}: actuator {group} leaves {field} of {name} to the USD; the trained gain is unknown")
+    return float(value)
+
+
+def saved_control_gains(saved_env, order):
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_constructor("tag:yaml.org,2002:python/tuple", lambda loader, node: tuple(loader.construct_sequence(node)))
+    Loader.add_multi_constructor("", lambda loader, suffix, node: None)
+    cfg = yaml.load(saved_env.read_text(), Loader=Loader) or {}
+    actuators = ((cfg.get("scene") or {}).get("robot") or {}).get("actuators")
+    if not isinstance(actuators, dict) or not actuators:
+        raise SystemExit(f"{saved_env}: no scene.robot.actuators; the gains the policy was trained with cannot be read")
+    kp, kd = [], []
+    for name in order:
+        groups = [(group, term) for group, term in actuators.items() if isinstance(term, dict) and any(
+            re.fullmatch(str(expr), name) for expr in (term.get("joint_names_expr") or ()))]
+        if len(groups) != 1:
+            raise SystemExit(f"{saved_env}: joint {name} is driven by {len(groups)} actuator groups; expected one")
+        group, term = groups[0]
+        kp.append(_saved_gain(term.get("stiffness"), name, "stiffness", saved_env, group))
+        kd.append(_saved_gain(term.get("damping"), name, "damping", saved_env, group))
+    if not all(math.isfinite(value) for value in (*kp, *kd)):
+        raise SystemExit(f"{saved_env}: a saved gain is not finite")
+    for event, term in ((cfg.get("events") or {}).items()):
+        if not isinstance(term, dict) or not str(term.get("func") or "").endswith(GAIN_RANDOMIZATION_FUNC):
+            continue
+        params = term.get("params") or {}
+        identity = {"scale": (1.0, 1.0), "add": (0.0, 0.0)}.get(params.get("operation", "abs"))
+        for field in ("stiffness_distribution_params", "damping_distribution_params"):
+            spread = params.get(field)
+            if spread is not None and tuple(float(v) for v in spread) != identity:
+                print(f"WARNING: {saved_env}: event {event} randomizes {field} {list(spread)} "
+                      f"({params.get('operation')}); kp/kd record the nominal gains")
+    return tuple(kp), tuple(kd)
 
 
 def saved_slew(saved_env):
@@ -441,7 +513,6 @@ def main():
     parser.add_argument("policy", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--description-root", type=Path)
-    parser.add_argument("--common-root", type=Path)
     parser.add_argument("--description-model", default=None, help="Default: the robot model's MuJoCo scene")
     parser.add_argument(
         "--checkpoint",
@@ -471,12 +542,6 @@ def main():
         DESCRIPTION_REPO_NAMES,
         env_var="ROBONEX_DESCRIPTION_ROOT",
         explicit=args.description_root,
-        anchors=(__file__,),
-    )
-    common_root = resolve_repo(
-        COMMON_REPO_NAMES,
-        env_var="ROBONEX_COMMON_ROOT",
-        explicit=args.common_root,
         anchors=(__file__,),
     )
     training_root = Path(__file__).resolve().parents[1]
@@ -551,6 +616,9 @@ def main():
 
     profile = robot_model(args.robot_model)
     joint_order = profile.policy_joint_order
+    kp, kd = saved_control_gains(saved_env, joint_order)
+    sdk_version, sdk_commit = sdk_identity()
+    print(f"robonex-sdk-python {sdk_version} ({sdk_commit}); kp/kd from {saved_env} scene.robot.actuators")
     roll = profile.foot_roll
     roll_fields = dict(
         robot_model=args.robot_model,
@@ -560,12 +628,11 @@ def main():
         action_pose=pose,
     )
     contract = PolicyContract(
-        schema_version=3,
+        schema_version=CURRENT_SCHEMA,
         task=args.task,
         policy_file=os.path.relpath(policy, output.parent),
         policy_sha256=sha256_file(policy),
         description_sha256=description_sha256,
-        common_sha256=python_source_sha256(common_root, common_source_roots(common_root)),
         training_sha256=python_source_sha256(training_root, ("source", "scripts")),
         description_model=args.description_model,
         joint_order=joint_order,
@@ -580,8 +647,12 @@ def main():
         action_size=ACTION_SIZE,
         policy_hz=policy_hz,
         description_commit=git_commit(description_root),
-        common_commit=git_commit(common_root),
         training_commit=git_commit(training_root),
+        sdk_version=sdk_version,
+        sdk_commit=sdk_commit,
+        motor_ids=policy_motor_ids(args.robot_model, joint_order),
+        kp=kp,
+        kd=kd,
         **roll_fields,
     )
     contract.validate()
