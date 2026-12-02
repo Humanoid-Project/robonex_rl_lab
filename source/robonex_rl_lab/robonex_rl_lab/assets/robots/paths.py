@@ -2,7 +2,6 @@ import os
 import subprocess
 from pathlib import Path
 
-COMMON_REPO_NAMES = ("robonex-common",)
 DESCRIPTION_REPO_NAMES = ("robonex-description", "robonex_description")
 DEPLOY_REPO_NAMES = ("robonex-deploy",)
 TRAINING_REPO_NAMES = ("robonex_rl_lab",)

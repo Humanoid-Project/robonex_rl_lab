@@ -1,17 +1,38 @@
 import hashlib
 import json
 import math
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
-from robonex_sdk_py.robot.joints import JOINT_BY_ID
+import robonex_sdk_py
+from robonex_sdk_py.robot.joints import JOINT_BY_HARDWARE_NAME, JOINT_BY_ID, MOTOR_BY_ID
+from robonex_sdk_py.robstride.specs import MOTOR_SPECS
 
-from robonex_rl_lab.assets.robots.robonex import action_normalization, robot_model
+from robonex_rl_lab.assets.robots.robonex import action_normalization, control_gains, robot_model
 
 ACTION_CONTRACT_TOLERANCE_RAD = 1.0e-9
-SUPPORTED_SCHEMAS = (3,)
-CURRENT_SCHEMA = 3
+SUPPORTED_SCHEMAS = (4,)
+CURRENT_SCHEMA = 4
+SDK_COMMIT_PATTERN = re.compile(r"^([0-9a-f]{40}|unknown)$")
+SDK_VERSION_PATTERN = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)")
+
+
+def policy_motor_ids(model, joint_order):
+    profile = robot_model(model)
+    motor_ids = []
+    for name in joint_order:
+        hardware_name = MOTOR_BY_ID[profile.motor_id_for(name)].hardware_name
+        motor_ids.append(JOINT_BY_HARDWARE_NAME[hardware_name].motor_id)
+    return tuple(motor_ids)
+
+
+def sdk_major_minor(version):
+    match = SDK_VERSION_PATTERN.match(str(version))
+    if match is None:
+        raise ValueError(f"sdk_version {version!r} is not MAJOR.MINOR.PATCH")
+    return int(match.group(1)), int(match.group(2))
 
 
 def parse_observation_terms(terms):
@@ -42,7 +63,6 @@ class PolicyContract:
     policy_file: str
     policy_sha256: str
     description_sha256: str
-    common_sha256: str
     training_sha256: str
     description_model: str
     joint_order: tuple[str, ...]
@@ -55,8 +75,12 @@ class PolicyContract:
     action_size: int
     policy_hz: float
     description_commit: str
-    common_commit: str
     training_commit: str
+    sdk_version: str
+    sdk_commit: str
+    motor_ids: tuple[int, ...]
+    kp: tuple[float, ...]
+    kd: tuple[float, ...]
     robot_model: str = "ver3"
     foot_roll_limit: float = 0.0
     foot_roll_coeffs: tuple[float, ...] = ()
@@ -89,7 +113,6 @@ class PolicyContract:
                 policy_file=str(data["policy_file"]),
                 policy_sha256=str(data["policy_sha256"]),
                 description_sha256=str(data["description_sha256"]),
-                common_sha256=str(data["common_sha256"]),
                 training_sha256=str(data["training_sha256"]),
                 description_model=str(data["description_model"]),
                 joint_order=tuple(data["joint_order"]),
@@ -102,8 +125,12 @@ class PolicyContract:
                 action_size=int(data["action_size"]),
                 policy_hz=float(data["policy_hz"]),
                 description_commit=str(data["description_commit"]),
-                common_commit=str(data["common_commit"]),
                 training_commit=str(data["training_commit"]),
+                sdk_version=str(data["sdk_version"]),
+                sdk_commit=str(data["sdk_commit"]),
+                motor_ids=tuple(int(value) for value in data["motor_ids"]),
+                kp=tuple(float(value) for value in data["kp"]),
+                kd=tuple(float(value) for value in data["kd"]),
                 **extra,
             )
         except KeyError as error:
@@ -127,6 +154,8 @@ class PolicyContract:
             self.policy_hz,
             self.foot_roll_limit,
             *self.foot_roll_coeffs,
+            *self.kp,
+            *self.kd,
         )
         if not all(math.isfinite(value) for value in numbers):
             raise ValueError("policy manifest contains a non-finite number (NaN or infinity)")
@@ -142,7 +171,6 @@ class PolicyContract:
         for name, value in (
             ("policy_sha256", self.policy_sha256),
             ("description_sha256", self.description_sha256),
-            ("common_sha256", self.common_sha256),
             ("training_sha256", self.training_sha256),
         ):
             if len(value) != 64 or any(character not in "0123456789abcdef" for character in value.lower()):
@@ -182,6 +210,31 @@ class PolicyContract:
                 f"observation_terms sum to {declared} but the manifest "
                 f"declares observation_size={self.observation_size}"
             )
+        if sdk_major_minor(self.sdk_version) != sdk_major_minor(robonex_sdk_py.__version__):
+            raise ValueError(
+                f"policy was exported with robonex-sdk-python {self.sdk_version}, "
+                f"but {robonex_sdk_py.__version__} is installed; major.minor must match"
+            )
+        if not SDK_COMMIT_PATTERN.match(self.sdk_commit):
+            raise ValueError("sdk_commit must be a 40-character git commit or 'unknown'")
+        if len(self.motor_ids) != self.action_size or len(self.kp) != self.action_size or len(self.kd) != self.action_size:
+            raise ValueError("motor_ids, kp and kd must each list one value per joint_order entry")
+        expected_ids = policy_motor_ids(self.robot_model, self.joint_order)
+        if tuple(self.motor_ids) != expected_ids:
+            raise ValueError(f"motor_ids {list(self.motor_ids)} differ from the SDK motor IDs {list(expected_ids)}")
+        gains = control_gains(self.robot_model)
+        for index, name in enumerate(self.joint_order):
+            spec = MOTOR_SPECS[JOINT_BY_ID[self.motor_ids[index]].motor_model]
+            kp, kd = self.kp[index], self.kd[index]
+            if not (0.0 <= kp <= spec.kp_max and 0.0 <= kd <= spec.kd_max):
+                raise ValueError(f"gains of {name} (kp={kp}, kd={kd}) are outside the {spec.name} range "
+                                 f"0..{spec.kp_max} / 0..{spec.kd_max}")
+            want_kp, want_kd = gains[name]
+            if abs(kp - want_kp) > ACTION_CONTRACT_TOLERANCE_RAD or abs(kd - want_kd) > ACTION_CONTRACT_TOLERANCE_RAD:
+                raise ValueError(
+                    f"control gain mismatch for {name}: manifest kp/kd=({kp}, {kd}), "
+                    f"robonex_rl_lab=({want_kp}, {want_kd}). The policy was trained with other gains."
+                )
         offsets, scales, clips = action_normalization(model=self.robot_model, pose=self.action_pose)
         for index, name in enumerate(self.joint_order):
             expected = (offsets[name], scales[name], clips[name][0], clips[name][1])
@@ -206,7 +259,6 @@ class PolicyContract:
             "policy_file": self.policy_file,
             "policy_sha256": self.policy_sha256,
             "description_sha256": self.description_sha256,
-            "common_sha256": self.common_sha256,
             "training_sha256": self.training_sha256,
             "description_model": self.description_model,
             "joint_order": list(self.joint_order),
@@ -219,7 +271,6 @@ class PolicyContract:
             "action_size": self.action_size,
             "policy_hz": self.policy_hz,
             "description_commit": self.description_commit,
-            "common_commit": self.common_commit,
             "training_commit": self.training_commit,
         }
         if self.schema_version >= 3:
@@ -231,6 +282,13 @@ class PolicyContract:
             )
             if self.action_pose != "home":
                 data["action_pose"] = self.action_pose
+        data.update(
+            sdk_version=self.sdk_version,
+            sdk_commit=self.sdk_commit,
+            motor_ids=list(self.motor_ids),
+            kp=list(self.kp),
+            kd=list(self.kd),
+        )
         return data
 
     def save(self, path):
