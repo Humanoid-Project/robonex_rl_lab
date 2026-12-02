@@ -144,6 +144,7 @@ class RoboNexWalkingSceneCfg(InteractiveSceneCfg):
             usd_path=str(robot_usd("edu")),
             activate_contact_sensors=True,
             articulation_props=sim_utils.schemas.ArticulationRootPropertiesCfg(
+                enabled_self_collisions=False,
                 solver_position_iteration_count=POSITION_ITERATIONS,
                 solver_velocity_iteration_count=4,
             ),
