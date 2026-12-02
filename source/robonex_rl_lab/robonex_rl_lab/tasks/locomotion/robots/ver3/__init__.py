@@ -19,3 +19,13 @@ gym.register(
         "rsl_rl_cfg_entry_point": "robonex_rl_lab.tasks.locomotion.agents.rsl_rl_ppo_cfg:V3ArmsPPORunnerCfg",
     },
 )
+
+gym.register(
+    id="RoboNex-Ver3-Locomotion-v2",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.ver3_locomotion_v2_env_cfg:RoboNexVer3LocomotionV2EnvCfg",
+        "rsl_rl_cfg_entry_point": "robonex_rl_lab.tasks.locomotion.agents.rsl_rl_ppo_cfg:V3ArmsPPORunnerCfg",
+    },
+)

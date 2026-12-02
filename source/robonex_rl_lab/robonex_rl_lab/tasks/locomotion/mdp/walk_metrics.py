@@ -12,6 +12,43 @@ if TYPE_CHECKING:
 
 FEET = ("l_foot", "r_foot")
 CONTACT_FORCE_THRESHOLD = 1.0
+HAND_LEG_SENSORS = {"left": "left_hand_contacts", "right": "right_hand_contacts"}
+HAND_LEG_THRESHOLD = 1.0
+BODY_CONTACT_SENSOR = "body_contacts"
+BODY_CONTACT_THRESHOLD = 1.0
+BODY_CONTACT_GROUPS = {
+    "knee_shank": ".*_(knee_pitch|knee_coupler|knee|ankle_upper|ankle_lower|ankle_upper_coupler|ankle_lower_coupler)_link",
+    "hand_forearm": ".*_(elbow|wrist_roll)_link",
+    "torso_head": "(base_link|neck_yaw_link|neck_pitch_link|head_link)",
+}
+
+
+def _has_hand_leg_sensors(env) -> bool:
+    sensors = getattr(getattr(env, "scene", None), "sensors", None)
+    return isinstance(sensors, dict) and all(name in sensors for name in HAND_LEG_SENSORS.values())
+
+
+def hand_leg_contact(env: ManagerBasedRLEnv, threshold: float = HAND_LEG_THRESHOLD) -> torch.Tensor:
+    hits = []
+    for name in HAND_LEG_SENSORS.values():
+        data = env.scene.sensors[name].data
+        matrix = data.force_matrix_w_history
+        if matrix is None:
+            matrix = data.force_matrix_w.unsqueeze(1)
+        matrix = torch.nan_to_num(matrix, nan=0.0, posinf=0.0, neginf=0.0)
+        hits.append((torch.norm(matrix, dim=-1) > threshold).flatten(1).any(dim=1))
+    return torch.stack(hits, dim=1)
+
+
+def _body_contact_sensor(env):
+    sensors = getattr(getattr(env, "scene", None), "sensors", None)
+    return sensors.get(BODY_CONTACT_SENSOR) if isinstance(sensors, dict) else None
+
+
+def body_group_contact(sensor, group_ids, threshold: float = BODY_CONTACT_THRESHOLD) -> torch.Tensor:
+    forces = torch.nan_to_num(sensor.data.net_forces_w_history, nan=0.0, posinf=0.0, neginf=0.0)
+    touching = torch.norm(forces, dim=-1).amax(dim=1) > threshold
+    return torch.stack([touching[:, ids].any(dim=1) for ids in group_ids], dim=1)
 
 
 def _has_ground_probe(env) -> bool:
@@ -54,6 +91,13 @@ class WalkMetrics:
         if ground_z is None and _has_ground_probe(env):
             from .terrain import ground_z
         self.ground_z = ground_z
+        self.hand_leg = _has_hand_leg_sensors(env)
+        self.body_sensor = _body_contact_sensor(env)
+        self.body_group_ids = (
+            [self.body_sensor.find_bodies(regex)[0] for regex in BODY_CONTACT_GROUPS.values()]
+            if self.body_sensor is not None
+            else []
+        )
         self.step = None
         self.log: dict[str, torch.Tensor] = {}
         self._reset_state()
@@ -102,6 +146,8 @@ class WalkMetrics:
         self.action_sum = torch.zeros(len(self.joint_names), device=dev)
         self.action_abs_max = torch.zeros(len(self.joint_names), device=dev)
         self.action_n = torch.zeros((), device=dev)
+        self.hand_leg_steps = torch.zeros(3, device=dev)
+        self.body_group_steps = torch.zeros(len(BODY_CONTACT_GROUPS), device=dev)
 
     def record_action(self, actions: torch.Tensor) -> None:
         with torch.no_grad():
@@ -240,6 +286,13 @@ class WalkMetrics:
 
         self.prev_contact = contact
 
+        if self.hand_leg:
+            hand = hand_leg_contact(env)
+            self.hand_leg_steps[:2] += hand.sum(dim=0)
+            self.hand_leg_steps[2] += hand.any(dim=1).sum()
+        if self.body_sensor is not None:
+            self.body_group_steps += body_group_contact(self.body_sensor, self.body_group_ids).sum(dim=0)
+
     def _ground(self, env: ManagerBasedRLEnv, xy: torch.Tensor) -> torch.Tensor:
         if self.ground_z is not None:
             return self.ground_z(env, xy)
@@ -308,6 +361,13 @@ class WalkMetrics:
                 self.yaw_sq_sum / torch.clamp(self.yaw_n, min=1.0)
             )).item(),
         }
+        if self.hand_leg:
+            values["Contact/hand_leg_frac_l"] = (self.hand_leg_steps[0] / steps).item()
+            values["Contact/hand_leg_frac_r"] = (self.hand_leg_steps[1] / steps).item()
+            values["Contact/hand_leg_frac"] = (self.hand_leg_steps[2] / steps).item()
+        if self.body_sensor is not None:
+            for index, group in enumerate(BODY_CONTACT_GROUPS):
+                values[f"Contact/{group}_frac"] = (self.body_group_steps[index] / steps).item()
         action_n = torch.clamp(self.action_n, min=1.0)
         for index, name in enumerate(self.joint_names):
             values[f"ActionMean/{name}"] = (self.action_sum[index] / action_n).item()
