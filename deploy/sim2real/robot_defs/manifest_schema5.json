@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "robonex_rl_lab/deploy/sim2real/robot_defs/manifest_schema5.json",
+  "title": "RoboNex policy manifest, schema 5",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task",
+    "policy_file",
+    "policy_sha256",
+    "description_sha256",
+    "training_sha256",
+    "description_model",
+    "description_commit",
+    "training_commit",
+    "robot_model",
+    "sdk_version",
+    "sdk_commit",
+    "policy_hz",
+    "observation_terms",
+    "observation_size",
+    "action_terms",
+    "action_size",
+    "held_joints",
+    "runner_action_clip",
+    "foot_roll_limit",
+    "foot_roll_coeffs",
+    "foot_roll_pairs"
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "joint_name": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+_joint$"
+    },
+    "joint_list": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/joint_name"
+      }
+    },
+    "number_list": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number"
+      }
+    },
+    "gain_list": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "motor_id_list": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "action_term": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "joint_order",
+        "motor_ids",
+        "default_joint_pos",
+        "offsets",
+        "scales",
+        "clips",
+        "kp",
+        "kd",
+        "slew",
+        "foot_roll"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "joint_order": {
+          "$ref": "#/$defs/joint_list"
+        },
+        "motor_ids": {
+          "$ref": "#/$defs/motor_id_list"
+        },
+        "default_joint_pos": {
+          "$ref": "#/$defs/number_list",
+          "description": "The observation's reference pose: joint_pos_rel / arm_joint_pos_rel = q - default_joint_pos."
+        },
+        "offsets": {
+          "$ref": "#/$defs/number_list",
+          "description": "The action's reference: target = offsets + scales * action, then clipped to clips."
+        },
+        "scales": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "clips": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "kp": {
+          "$ref": "#/$defs/gain_list"
+        },
+        "kd": {
+          "$ref": "#/$defs/gain_list"
+        },
+        "slew": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "max_speed",
+            "max_accel"
+          ],
+          "properties": {
+            "enabled": {
+              "const": true
+            },
+            "max_speed": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_accel": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "foot_roll": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "const": 5
+    },
+    "task": {
+      "type": "string",
+      "minLength": 1
+    },
+    "policy_file": {
+      "type": "string",
+      "minLength": 1
+    },
+    "policy_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "description_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "training_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "description_model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "training_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "robot_model": {
+      "enum": [
+        "ver3"
+      ]
+    },
+    "sdk_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+"
+    },
+    "sdk_commit": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|unknown)$"
+    },
+    "policy_hz": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "observation_terms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*:[1-9][0-9]*(x[1-9][0-9]*)?$",
+        "description": "name:size or name:sizexhistory; names: joint_pos_rel, joint_vel_rel (term joint_pos), arm_joint_pos_rel, arm_joint_vel_rel (term arm_pos), imu_ang_vel, projected_gravity, velocity_commands, gait_phase, last_action (all action terms in order)."
+      }
+    },
+    "observation_size": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "action_terms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/action_term"
+      }
+    },
+    "action_size": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "held_joints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "joint_order",
+        "motor_ids",
+        "targets",
+        "kp",
+        "kd"
+      ],
+      "properties": {
+        "joint_order": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/joint_name"
+          }
+        },
+        "motor_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "kp": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "kd": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "runner_action_clip": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "foot_roll_limit": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "foot_roll_coeffs": {
+      "$ref": "#/$defs/number_list"
+    },
+    "foot_roll_pairs": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/joint_name"
+          },
+          {
+            "$ref": "#/$defs/joint_name"
+          },
+          {
+            "enum": [
+              -1,
+              1
+            ]
+          }
+        ],
+        "minItems": 3,
+        "maxItems": 3
+      }
+    }
+  },
+  "description": "Legs + arms policy contract. Beyond this schema the deploy reader (robot_defs/contract.py PolicyContractV5) checks: motor_ids from robonex-sdk-python by hardware name; the motor_ids of all action terms and held_joints are disjoint and together equal the SDK's motors; every clip inside the SDK joint limit of its motor; default_joint_pos and offsets inside the clip; held targets inside the SDK limit less 0.01 rad; kp/kd equal deploy control gains and inside the motor's range; slew equal to deploy's limiter; the foot-roll term equals POLICY_JOINT_ORDER and robot_defs normalization; observation term names known to deploy with matching sizes."
+}

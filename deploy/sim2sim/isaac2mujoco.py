@@ -28,7 +28,7 @@ from robot_defs.contract import (
     sha256_file,
 )
 from robot_defs.paths import DESCRIPTION_REPO_NAMES, git_commit, resolve_repo
-from robot_defs.robot import control_gains, robot_model
+from robot_defs.robot import POLICY_SLEW_MAX_ACCEL, POLICY_SLEW_MAX_SPEED, control_gains, robot_model
 from robot_defs.runtime import (
     OBSERVATION_TERM_SIZES,
     ActionPipeline,
@@ -40,8 +40,8 @@ from safety import AxisLimiter
 from robonex_can import motor_ids_by_name
 from mujoco_bridge import PDBridge, description_relative, require_kind, servo_gains
 
-SLEW_MAX_SPEED = 6.0
-SLEW_MAX_ACCEL = 120.0
+SLEW_MAX_SPEED = POLICY_SLEW_MAX_SPEED
+SLEW_MAX_ACCEL = POLICY_SLEW_MAX_ACCEL
 
 file_hash = sha256_file
 

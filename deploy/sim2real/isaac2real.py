@@ -72,7 +72,7 @@ from robonex_sdk_py.robstride.protocol import (
 )
 from robot_defs.contract import PolicyContract, python_source_sha256
 from robot_defs.paths import DESCRIPTION_REPO_NAMES, resolve_repo
-from robot_defs.robot import CONTROL_GAINS_BY_ID, robot_model
+from robot_defs.robot import CONTROL_GAINS_BY_ID, POLICY_SLEW_MAX_ACCEL, POLICY_SLEW_MAX_SPEED, robot_model
 from robot_defs.runtime import (
     OBSERVATION_TERM_SIZES,
     ActionPipeline,
@@ -197,8 +197,8 @@ class Settings:
     hold_start_window_deg: float = 10.0
     enable_max_deviation_deg: float = 5.0
 
-    policy_max_speed: float = 6.0
-    policy_max_accel: float = 120.0
+    policy_max_speed: float = POLICY_SLEW_MAX_SPEED
+    policy_max_accel: float = POLICY_SLEW_MAX_ACCEL
     ramp_seconds: float = 1.0
     command_hold_seconds: float = 0.5
 
