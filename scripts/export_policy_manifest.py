@@ -303,9 +303,9 @@ def extra_action_refusal(saved_env, extra):
     total = legs + sum(len(joints) for joints in extra.values())
     terms = ", ".join(f"{name} ({len(joints)} joints)" for name, joints in extra.items())
     return (f"{saved_env}: this policy drives {total} actions ({legs} legs + {terms}); robonex_rl_lab has no "
-            f"{total}-action robot profile and robonex-deploy cannot run it yet, so no deploy manifest is written. "
+            f"{total}-action robot profile and robonex_rl_lab/deploy cannot run it yet, so no deploy manifest is written. "
             f"Arms runs (RoboNex-Ver3-Locomotion-v1) need the arm-action "
-            f"contract in robonex_rl_lab and robonex-deploy first")
+            f"contract in the exporter and robonex_rl_lab/deploy first")
 
 
 def saved_roll(action):
