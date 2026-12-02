@@ -71,8 +71,8 @@ from robonex_sdk_py.robstride.protocol import (
     ZERO_STATUS_INDEX,
     parse_arbitration_id,
 )
-from robot_defs.contract import PolicyContract, common_source_sha256, python_source_sha256
-from robot_defs.paths import DESCRIPTION_REPO_NAMES, common_root, git_commit, resolve_repo
+from robot_defs.contract import PolicyContract, python_source_sha256
+from robot_defs.paths import DESCRIPTION_REPO_NAMES, resolve_repo
 from robot_defs.robot import CONTROL_GAINS_BY_ID, robot_model
 from robot_defs.runtime import (
     OBSERVATION_TERM_SIZES,
@@ -722,10 +722,6 @@ def host_snapshot(channels):
             repos["sdk"]["git"] = git_state(Path(unquote(urlparse(direct_url["url"]).path)))
     except Exception as error:
         repos["sdk"] = {"error": str(error)}
-    try:
-        repos["common"] = git_state(common_root(anchors=(THIS_FILE,)))
-    except Exception as error:
-        repos["common"] = {"error": str(error)}
     try:
         repos["description"] = git_state(resolve_repo(DESCRIPTION_REPO_NAMES, anchors=(THIS_FILE,)))
     except Exception as error:
@@ -1385,28 +1381,9 @@ def resolve_contract(policy_path):
     return contract
 
 
-def checkout_commit(path):
-    try:
-        return git_commit(path)
-    except (OSError, subprocess.CalledProcessError):
-        return None
-
-
-def verify_common_source(contract):
-    try:
-        checkout = common_root(anchors=(THIS_FILE,))
-        actual_sha256 = common_source_sha256(checkout)
-    except (FileNotFoundError, ValueError) as error:
-        raise RuntimeError(f"cannot hash the robonex-common checkout the policy was trained with: {error}") from None
-    if actual_sha256 != contract.common_sha256:
-        raise RuntimeError(
-            f"robonex-common checkout differs from the policy's training source: "
-            f"manifest={contract.common_sha256}, checkout={actual_sha256} ({checkout})"
-        )
-    print(
-        f"Common      : source matches the manifest  "
-        f"(checkout {checkout} commit {checkout_commit(checkout) or 'unknown'}, manifest commit {contract.common_commit})"
-    )
+def report_sdk(contract):
+    for line in contract.sdk_notes():
+        print(line)
 
 
 def hardware_model_refusal(contract):
@@ -1936,7 +1913,8 @@ class TelemetryRecorder:
             "robot_model": contract.robot_model,
             "policy_hz": contract.policy_hz,
             "training_commit": contract.training_commit,
-            "common_commit": contract.common_commit,
+            "sdk_version": contract.sdk_version,
+            "sdk_commit": contract.sdk_commit,
             "description_commit": contract.description_commit,
             "deploy_source_sha256": python_source_sha256(
                 DEPLOY_DIR, ("sim2real", "sim2sim")
@@ -2331,7 +2309,7 @@ def run_deploy(policy_path, contract, args):
     if refusal:
         raise RuntimeError(refusal)
     notes = []
-    verify_common_source(contract)
+    report_sdk(contract)
     runner = PolicyRunner(policy_path, contract)
     runner.velocity_command[:] = (args.vx, args.vy, args.wz)
     imu = ImuSource(SETTINGS, notes)

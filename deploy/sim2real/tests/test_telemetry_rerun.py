@@ -132,6 +132,11 @@ def test_run_that_stopped_before_the_policy_still_shows_phases_and_exit(tmp_path
     assert "0 rows, 2 joints" in capsys.readouterr().out
 
 
+def test_meta_markdown_shows_the_sdk_identity(tmp_path):
+    text = load().meta_markdown({"sdk_version": "3.3.0", "sdk_commit": "unknown", "task": "t"}, tmp_path / "run.csv")
+    assert "- **sdk_version**: `3.3.0`" in text and "- **sdk_commit**: `unknown`" in text
+
+
 def test_meta_only_run_shows_the_refusal(tmp_path):
     pytest.importorskip("rerun")
     module = load()
