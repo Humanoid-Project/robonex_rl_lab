@@ -3,7 +3,7 @@ from dataclasses import dataclass, field, replace
 
 import robonex_sdk_py
 
-ROBONEX_SDK_VERSION = "3.3.0"
+ROBONEX_SDK_VERSION = "3.4.0"
 if robonex_sdk_py.__version__ != ROBONEX_SDK_VERSION:
     raise ImportError(
         f"robonex_rl_lab is pinned to robonex-sdk-python {ROBONEX_SDK_VERSION}, "
@@ -43,7 +43,7 @@ JOINT_CONTROL_GAINS = {
     "shoulder_roll": (40.0, 2.0),
     "shoulder_yaw": (40.0, 2.0),
     "elbow": (40.0, 2.0),
-    "wrist_yaw": (10.0, 0.5),
+    "wrist_roll": (10.0, 0.5),
 }
 MOTOR_PHYSICS = {
     "rs02": {
