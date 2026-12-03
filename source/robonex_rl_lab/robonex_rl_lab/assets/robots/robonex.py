@@ -3,7 +3,7 @@ from dataclasses import dataclass, field, replace
 
 import robonex_sdk_py
 
-ROBONEX_SDK_VERSION = "3.4.0"
+ROBONEX_SDK_VERSION = "3.5.0"
 if robonex_sdk_py.__version__ != ROBONEX_SDK_VERSION:
     raise ImportError(
         f"robonex_rl_lab is pinned to robonex-sdk-python {ROBONEX_SDK_VERSION}, "
