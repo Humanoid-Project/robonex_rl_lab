@@ -657,6 +657,16 @@ def print_arm_row(name, arms):
     )
 
 
+def trained_reward_params(checkpoint, term, keys):
+    path = pathlib.Path(checkpoint).parent / "params" / "env.yaml"
+    try:
+        saved = yaml.unsafe_load(path.read_text())
+        params = saved["rewards"][term]["params"]
+    except Exception:
+        return {}
+    return {key: params[key] for key in keys if isinstance(params, dict) and params.get(key) is not None}
+
+
 def print_motion_row(name, motion, load, base):
     rows = motion["per_channel"]
     if not rows:
@@ -887,6 +897,7 @@ def main():
     active_rewards = unwrapped.reward_manager.active_terms
     if "joint_deviation_arms" in active_rewards:
         swing_params = dict(unwrapped.reward_manager.get_term_cfg("joint_deviation_arms").params)
+        swing_params.update(trained_reward_params(checkpoint, "joint_deviation_arms", ("amplitude", "speed_ref")))
     for term_name in ("torque_overrun", "torque_overrun_arms"):
         if term_name in active_rewards:
             rated_torque.update(unwrapped.reward_manager.get_term_cfg(term_name).params.get("rated_spinning") or {})

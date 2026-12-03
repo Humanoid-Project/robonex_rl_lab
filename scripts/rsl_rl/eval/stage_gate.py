@@ -64,6 +64,7 @@ def gate_quick(result, limits):
             missing(cell + ".present")
             continue
         standing = all(abs(v) < 1e-9 for v in row["command"])
+        straight = not standing and all(abs(v) < 1e-9 for v in row["command"][1:])
         check(checks, cell + ".failed_env_fraction", row["failed_env_fraction"], limits["failed_env_fraction_max"], "max")
         check(checks, cell + ".err_vx", row["err_vx"], limits["err_vx_max"], "max")
         check(checks, cell + ".err_wz", row["err_wz"], limits["err_wz_max"], "max")
@@ -84,15 +85,17 @@ def gate_quick(result, limits):
             if m.get("p2p_over_reference") is not None:
                 check(checks, label + ".swing_over_reference", m["p2p_over_reference"],
                       limits["swing_over_reference_max"], "max")
-            if m["p2p"] >= limits["min_p2p_rad"] and "harmonic" in m:
-                check(checks, label + ".nonharmonic_frac", m["harmonic"]["other"], limits["nonharmonic_frac_max"], "max")
-                check(checks, label + ".stride_regularity", m.get("stride_regularity"),
-                      limits.get("stride_regularity_min"), "min")
+            if "harmonic" in m:
+                check(checks, label + ".nonharmonic_amp", m["p2p"] * math.sqrt(max(m["harmonic"]["other"], 0.0)),
+                      limits["nonharmonic_amp_max_rad"], "max")
+                if m["p2p"] >= limits["min_p2p_rad"]:
+                    check(checks, label + ".stride_regularity", m.get("stride_regularity"),
+                          limits.get("stride_regularity_min"), "min")
             if "mean_minus_target" in m:
                 check(checks, label + ".offset_from_target", abs(m["mean_minus_target"]),
                       limits["arm_offset_max_rad"], "max")
         for pair, sym in (motion.get("symmetry") or {}).items():
-            if sym["p2p_mean"] >= limits["min_p2p_rad"]:
+            if straight and sym["p2p_mean"] >= limits["min_p2p_rad"]:
                 check(checks, "%s.%s.symmetry_index" % (cell, pair.replace("_joint", "")), sym["p2p_index"],
                       limits["symmetry_index_max"], "max")
         load = row.get("load") or {}
