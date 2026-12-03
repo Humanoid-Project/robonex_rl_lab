@@ -2,6 +2,7 @@ import can
 import pytest
 
 import robonex_can
+from blocked_model import block_model
 from robonex_sdk_py.robstride.protocol import COMM_ENABLE, COMM_PARAMETER_READ, COMM_STOP, parse_arbitration_id
 
 
@@ -15,8 +16,14 @@ def frames(bus):
         seen.append((comm, motor_id))
 
 
+def test_no_motor_model_is_blocked():
+    assert robonex_can.BLOCKED_MOTOR_MODELS == {} and robonex_can.BLOCKED_MOTOR_IDS == {}
+    assert robonex_can.blocked_motor_problem(range(1, 28)) is None
+
+
 @pytest.mark.parametrize("motor_id", [17, 22])
-def test_rs10p_gets_only_stop_and_read_frames(motor_id):
+def test_a_blocked_model_gets_only_stop_and_read_frames(motor_id, monkeypatch):
+    block_model(monkeypatch)
     sender = can.Bus(channel=f"rs10p_guard_{motor_id}", interface="virtual")
     listener = can.Bus(channel=f"rs10p_guard_{motor_id}", interface="virtual")
     try:
@@ -34,7 +41,8 @@ def test_rs10p_gets_only_stop_and_read_frames(motor_id):
     assert seen == [(COMM_STOP, motor_id), (COMM_PARAMETER_READ, motor_id)]
 
 
-def test_other_motors_are_not_affected():
+def test_other_motors_are_not_affected(monkeypatch):
+    block_model(monkeypatch)
     sender = can.Bus(channel="rs10p_guard_other", interface="virtual")
     listener = can.Bus(channel="rs10p_guard_other", interface="virtual")
     try:
@@ -46,10 +54,14 @@ def test_other_motors_are_not_affected():
     assert seen == [(COMM_ENABLE, 1)]
 
 
-def test_guard_follows_the_deploy_block_table(monkeypatch):
-    monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
-    sender = can.Bus(channel="rs10p_guard_lifted", interface="virtual")
+@pytest.mark.parametrize("motor_id", [17, 22])
+def test_rs10p_is_enabled_like_any_other_motor(motor_id):
+    sender = can.Bus(channel=f"rs10p_enable_{motor_id}", interface="virtual")
+    listener = can.Bus(channel=f"rs10p_enable_{motor_id}", interface="virtual")
     try:
-        robonex_can.Motor(sender, 17, robonex_can.SPECS["rs10p"]).enable()
+        robonex_can.Motor(sender, motor_id, robonex_can.SPECS["rs10p"]).enable()
+        seen = frames(listener)
     finally:
         sender.shutdown()
+        listener.shutdown()
+    assert seen == [(COMM_ENABLE, motor_id)]

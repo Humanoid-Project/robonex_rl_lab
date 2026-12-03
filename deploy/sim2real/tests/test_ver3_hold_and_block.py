@@ -8,6 +8,7 @@ import pytest
 import bench
 import robonex_can
 import safety
+from blocked_model import block_model
 from robonex_sdk_py.robstride.protocol import COMM_STOP, parse_arbitration_id
 from test_policy_to_real_recording import run_full_deploy
 from test_policy_to_real_timing import make_contract, modules
@@ -23,17 +24,18 @@ def test_held_sets_per_model(modules):
     assert not hasattr(ptr, "always_holds") and not hasattr(ptr, "HOLD_MOTORS")
 
 
-def test_ver3_run_is_refused_before_can_while_17_and_22_are_blocked(modules, monkeypatch, tmp_path):
+def test_ver3_run_is_refused_before_can_while_a_model_is_blocked(modules, monkeypatch, tmp_path):
     _, ptr = modules
-    run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=make_contract(), lift_rs10p_block=False)
+    block_model(monkeypatch)
+    run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=make_contract())
     assert run.error is not None
     text = str(run.error)
     assert "17 left shoulder roll (RS10P)" in text and "22 right shoulder roll (RS10P)" in text
-    assert "not yet checked on the robot after that fix" in text and "only stop and parameter-read frames" in text
+    assert "model blocked for this test" in text and "only stop and parameter-read frames" in text
     assert run.opened == [] and run.control_log == []
 
 
-def test_ver3_with_the_block_lifted_holds_all_twelve_at_zero_after_the_legs(modules, monkeypatch, tmp_path):
+def test_ver3_with_no_model_blocked_holds_all_twelve_at_zero_after_the_legs(modules, monkeypatch, tmp_path):
     _, ptr = modules
     contract = make_contract()
     run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=contract)

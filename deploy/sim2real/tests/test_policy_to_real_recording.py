@@ -60,12 +60,9 @@ class RichImuDriver(FakeImuDriver):
 
 
 def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_overrides=None, real_roll_pairs=False,
-                    recheck_overrides=None, allow_placeholder_limits=True, contract=None, lift_rs10p_block=True):
-    import robonex_can
+                    recheck_overrides=None, allow_placeholder_limits=True, contract=None):
     import safety
 
-    if lift_rs10p_block:
-        monkeypatch.setattr(robonex_can, "BLOCKED_MOTOR_IDS", {})
     contract = contract or make_contract()
     clock = FakeClock()
     monkeypatch.setattr(module, "time", clock)

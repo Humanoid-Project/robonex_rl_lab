@@ -129,7 +129,7 @@ python3 sim2sim/isaac2mujoco.py \
 
 ## sim2real
 
-Hardware tools drive `ver3` only; CAN channels from `~/.config/robonex/bus_map.json` (default below). Arm and head limits (`16`–`27`) are unmeasured, so a tool that enables any of them needs `--allow-placeholder-limits`; RS10P `17` / `22` are refused (stop and parameter-read frames only).
+Hardware tools drive `ver3` only; CAN channels from `~/.config/robonex/bus_map.json` (default below). A tool that enables any arm or head motor (`16`–`27`) needs `--allow-placeholder-limits`.
 
 | ID | Joint | Group | Model | Default CAN |
 | --- | --- | --- | --- | --- |
