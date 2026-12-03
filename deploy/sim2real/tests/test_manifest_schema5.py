@@ -176,7 +176,7 @@ def test_arm_default_may_differ_from_zero():
 
 def test_held_target_outside_the_sdk_limit_is_refused():
     data = fixture()
-    data["held_joints"]["targets"][1] = 0.59
+    data["held_joints"]["targets"][1] = 0.68
     refused(data, "held_joints: target of neck_pitch_joint")
 
 
