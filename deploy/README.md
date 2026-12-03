@@ -13,7 +13,7 @@ pip install -r requirements.txt
 ln -s <policy folder> policies
 ```
 
-`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.4.0/README.md). Policy manifests are schema 4 (`sim2real/robot_defs/manifest_schema4.json`); schema 3 is refused.
+`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.5.0/README.md). Policy manifests are schema 4 (`sim2real/robot_defs/manifest_schema4.json`); schema 3 is refused.
 
 <br>
 

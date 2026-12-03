@@ -9,8 +9,8 @@
   "description_commit": "c3a3db43436ece784120f60d6c8ee69750060650",
   "training_commit": "887ca74e45497026ecf5b25f5b9f10b78654ce7c",
   "robot_model": "ver3",
-  "sdk_version": "3.4.0",
-  "sdk_commit": "9174030052a0922287298106695a30a7e707902d",
+  "sdk_version": "3.5.0",
+  "sdk_commit": "d2e8139d1cd3bd62316da6e081a00816026abdbf",
   "policy_hz": 50.0,
   "observation_terms": [
     "joint_pos_rel:12x5",

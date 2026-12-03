@@ -31,7 +31,7 @@ JOINT_MAP = {joint.motor_id: joint.hardware_name for joint in ALL_MOTORS}
 MOTOR_MODELS = {joint.motor_id: joint.motor_model for joint in ALL_MOTORS}
 POLICY_MOTOR_IDS = frozenset(JOINT_BY_ID)
 BLOCKED_MOTOR_MODELS = {
-    "rs10p": "RS10P MIT kp/kd decode range is unresolved (English manual 0-500 / 0-5, newer Chinese manuals 0-5000 / 0-100)",
+    "rs10p": "RS10P MIT kp/kd range is 0-5000 / 0-100 since robonex-sdk-python 3.5.0, not yet checked on the robot after that fix",
 }
 
 

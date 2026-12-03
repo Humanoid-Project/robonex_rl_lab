@@ -68,7 +68,7 @@ def test_unknown_field_is_refused():
         PolicyContract.from_dict(data)
 
 
-@pytest.mark.parametrize("version", ["2.8.0", "3.2.1", "3.3.0", "3.5.0", "4.3.0"])
+@pytest.mark.parametrize("version", ["2.8.0", "3.2.1", "3.4.0", "3.6.0", "4.3.0"])
 def test_sdk_minor_mismatch_is_refused(version):
     data = fixture()
     data["sdk_version"] = version

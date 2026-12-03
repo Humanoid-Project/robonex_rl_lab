@@ -29,7 +29,7 @@ def test_ver3_run_is_refused_before_can_while_17_and_22_are_blocked(modules, mon
     assert run.error is not None
     text = str(run.error)
     assert "17 left shoulder roll (RS10P)" in text and "22 right shoulder roll (RS10P)" in text
-    assert "kp/kd decode range is unresolved" in text and "only stop and parameter-read frames" in text
+    assert "not yet checked on the robot after that fix" in text and "only stop and parameter-read frames" in text
     assert run.opened == [] and run.control_log == []
 
 
