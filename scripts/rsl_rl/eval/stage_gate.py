@@ -11,6 +11,8 @@ FIELD = re.compile(r"^\s*([A-Za-z_/ ]+?):\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?|nan|i
 
 
 def check(checks, name, value, limit, kind):
+    if limit is None:
+        return
     if value is None or not math.isfinite(value):
         ok = False
     elif kind == "max":
@@ -52,35 +54,66 @@ def gate_train(text, limits):
 
 def gate_quick(result, limits):
     checks = []
+
+    def missing(name):
+        checks.append({"name": name, "value": None, "limit": None, "kind": "present", "ok": False})
+
     for cell in limits["cells"]:
         row = result.get(cell)
         if row is None:
-            checks.append({"name": cell + ".present", "value": None, "limit": None, "kind": "present", "ok": False})
+            missing(cell + ".present")
             continue
-        command = row["command"]
+        standing = all(abs(v) < 1e-9 for v in row["command"])
         check(checks, cell + ".failed_env_fraction", row["failed_env_fraction"], limits["failed_env_fraction_max"], "max")
         check(checks, cell + ".err_vx", row["err_vx"], limits["err_vx_max"], "max")
         check(checks, cell + ".err_wz", row["err_wz"], limits["err_wz_max"], "max")
-        motion = (row.get("motion") or {}).get("per_channel") or {}
-        if not motion:
-            checks.append({"name": cell + ".motion", "value": None, "limit": None, "kind": "present", "ok": False})
+        motion = row.get("motion") or {}
+        channels = motion.get("per_channel") or {}
+        if not channels:
+            missing(cell + ".motion")
             continue
-        standing = all(abs(v) < 1e-9 for v in command)
-        for joint, m in motion.items():
+        for joint, m in channels.items():
             label = cell + "." + joint.replace("_joint", "")
             if joint in ("base_roll", "base_pitch"):
-                check(checks, label + ".p2p", m["p2p_rad"], limits["base_tilt_p2p_max_rad"], "max")
+                check(checks, label + ".p2p", m["p2p"], limits["base_tilt_p2p_max_rad"], "max")
+                continue
+            if m.get("unit", "rad") != "rad":
                 continue
             if standing:
-                check(checks, label + ".p2p_standing", m["p2p_rad"], limits["stop_p2p_max_rad"], "max")
+                check(checks, label + ".p2p_standing", m["p2p"], limits["stop_p2p_max_rad"], "max")
             if m.get("p2p_over_reference") is not None:
                 check(checks, label + ".swing_over_reference", m["p2p_over_reference"],
                       limits["swing_over_reference_max"], "max")
-            if m["p2p_rad"] >= limits["fast_power_min_p2p_rad"]:
-                check(checks, label + ".fast_power_frac", m["fast_power_frac"], limits["fast_power_frac_max"], "max")
-            if "mean_minus_target_rad" in m:
-                check(checks, label + ".offset_from_target", abs(m["mean_minus_target_rad"]),
+            if m["p2p"] >= limits["min_p2p_rad"] and "harmonic" in m:
+                check(checks, label + ".nonharmonic_frac", m["harmonic"]["other"], limits["nonharmonic_frac_max"], "max")
+                check(checks, label + ".stride_regularity", m.get("stride_regularity"),
+                      limits.get("stride_regularity_min"), "min")
+            if "mean_minus_target" in m:
+                check(checks, label + ".offset_from_target", abs(m["mean_minus_target"]),
                       limits["arm_offset_max_rad"], "max")
+        for pair, sym in (motion.get("symmetry") or {}).items():
+            if sym["p2p_mean"] >= limits["min_p2p_rad"]:
+                check(checks, "%s.%s.symmetry_index" % (cell, pair.replace("_joint", "")), sym["p2p_index"],
+                      limits["symmetry_index_max"], "max")
+        load = row.get("load") or {}
+        if "torque_rms_over_rated_max" not in load:
+            missing(cell + ".load")
+        else:
+            check(checks, "%s.torque_rms_over_rated@%s" % (cell, load["torque_rms_over_rated_max_joint"]),
+                  load["torque_rms_over_rated_max"], limits["torque_rms_over_rated_max"], "max")
+            check(checks, "%s.vel_peak_over_limit@%s" % (cell, load["vel_peak_over_limit_max_joint"]),
+                  load["vel_peak_over_limit_max"], limits["vel_peak_over_limit_max"], "max")
+            for group, values in (load.get("target_second_diff_rad") or {}).items():
+                check(checks, "%s.target_second_diff.%s" % (cell, group), values["mean"],
+                      limits.get("target_second_diff_max_rad"), "max")
+            if not standing:
+                check(checks, cell + ".cost_of_transport", load.get("cost_of_transport"),
+                      limits.get("cost_of_transport_max"), "max")
+        if standing:
+            check(checks, cell + ".drift_m", (row.get("base") or {}).get("drift_m"), limits["stop_drift_max_m"], "max")
+            check(checks, cell + ".touchdown_hz", max(row.get("touchdown_hz_l", float("nan")),
+                                                       row.get("touchdown_hz_r", float("nan"))),
+                  limits["stop_touchdown_hz_max"], "max")
     return checks
 
 

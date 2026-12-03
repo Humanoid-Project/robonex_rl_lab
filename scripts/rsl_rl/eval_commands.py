@@ -93,7 +93,7 @@ import torch
 from rsl_rl.runners import OnPolicyRunner
 
 import robonex_rl_lab.tasks  # noqa: F401
-from action_terms import (ArmCellStats, MotionStats, action_blocks, extra_action_term_issues, swing_columns,
+from action_terms import (ArmCellStats, LoadStats, MotionStats, action_blocks, extra_action_term_issues, swing_columns,
                           swing_reference_p2p, term_config, term_rows, tilt_angles)
 from deploy_effects import (
     BASE_COM_EVENT,
@@ -657,24 +657,43 @@ def print_arm_row(name, arms):
     )
 
 
-def print_motion_row(name, motion):
+def print_motion_row(name, motion, load, base):
     rows = motion["per_channel"]
     if not rows:
         print("MOTION %-11s n/a" % name, flush=True)
         return
-    widest = max(rows, key=lambda n: rows[n]["p2p_rad"])
-    fastest = max(rows, key=lambda n: rows[n]["fast_power_frac"] * rows[n]["p2p_rad"])
-    offsets = {n: abs(r["mean_minus_target_rad"]) for n, r in rows.items() if "mean_minus_target_rad" in r}
+
+    def short(joint):
+        return "n/a" if joint is None else joint.replace("_joint", "")
+
+    def fmt(value, pattern="%.2f"):
+        return "n/a" if value is None else pattern % value
+
+    joints = {n: r for n, r in rows.items() if r["unit"] == "rad" and not n.startswith("base_")}
+    widest = max(joints, key=lambda n: joints[n]["p2p"])
+    noisy = {n: r["harmonic"]["other"] * r["p2p"] for n, r in joints.items() if "harmonic" in r}
+    noisiest = max(noisy, key=noisy.get) if noisy else None
+    offsets = {n: abs(r["mean_minus_target"]) for n, r in rows.items() if "mean_minus_target" in r}
     ratios = {n: r["p2p_over_reference"] for n, r in rows.items() if r.get("p2p_over_reference") is not None}
     off = max(offsets, key=offsets.get) if offsets else None
     ratio = max(ratios, key=ratios.get) if ratios else None
+    uneven = {n: v["p2p_index"] for n, v in motion["symmetry"].items() if v["p2p_mean"] >= 0.05}
+    lopsided = max(uneven, key=uneven.get) if uneven else None
+    rate = load.get("target_second_diff_rad", {})
     print(
-        "MOTION %-11s p2p_max %.3f@%s | fast %.2f@%s | off_target %s | p2p/ref %s | base_roll %.3f base_pitch %.3f"
-        % (name, rows[widest]["p2p_rad"], widest.replace("_joint", ""),
-           rows[fastest]["fast_power_frac"], fastest.replace("_joint", ""),
-           "n/a" if off is None else "%+.3f@%s" % (rows[off]["mean_minus_target_rad"], off.replace("_joint", "")),
-           "n/a" if ratio is None else "%.2f@%s" % (ratios[ratio], ratio.replace("_joint", "")),
-           rows["base_roll"]["p2p_rad"], rows["base_pitch"]["p2p_rad"]),
+        "MOTION %-11s p2p_max %.3f@%s | nonharmonic %s@%s | off_target %s | p2p/ref %s | asym %s | "
+        "base roll %.3f pitch %.3f height %.4f drift %s | tau_rms/rated %s@%s | vel/limit %s@%s | "
+        "target_2nd legs %s arms %s | cot %s"
+        % (name, joints[widest]["p2p"], short(widest),
+           fmt(None if noisiest is None else joints[noisiest]["harmonic"]["other"]), short(noisiest),
+           "n/a" if off is None else "%+.3f@%s" % (rows[off]["mean_minus_target"], short(off)),
+           "n/a" if ratio is None else "%.2f@%s" % (ratios[ratio], short(ratio)),
+           "n/a" if lopsided is None else "%.2f@%s" % (uneven[lopsided], short(lopsided)),
+           rows["base_roll"]["p2p"], rows["base_pitch"]["p2p"], rows["base_height"]["p2p"], fmt(base["drift_m"]),
+           fmt(load.get("torque_rms_over_rated_max")), short(load.get("torque_rms_over_rated_max_joint")),
+           fmt(load.get("vel_peak_over_limit_max")), short(load.get("vel_peak_over_limit_max_joint")),
+           fmt((rate.get("legs") or {}).get("mean"), "%.4f"), fmt((rate.get("arms") or {}).get("mean"), "%.4f"),
+           fmt(load.get("cost_of_transport"))),
         flush=True,
     )
 
@@ -864,8 +883,18 @@ def main():
     motion_ids = [articulation_names.index(n) for n in motion_names]
     motion_targets = {} if arm_setup is None else dict(zip(arm_setup["names"], arm_setup["offset"][0].tolist()))
     swing_params = None
-    if "joint_deviation_arms" in unwrapped.reward_manager.active_terms:
+    rated_torque = {} if arm_setup is None else dict(arm_setup["rated"])
+    active_rewards = unwrapped.reward_manager.active_terms
+    if "joint_deviation_arms" in active_rewards:
         swing_params = dict(unwrapped.reward_manager.get_term_cfg("joint_deviation_arms").params)
+    for term_name in ("torque_overrun", "torque_overrun_arms"):
+        if term_name in active_rewards:
+            rated_torque.update(unwrapped.reward_manager.get_term_cfg(term_name).params.get("rated_spinning") or {})
+    velocity_limits = getattr(robot.data, "soft_joint_vel_limits", None)
+    velocity_limits = None if velocity_limits is None else velocity_limits[0, motion_ids].tolist()
+    motion_groups = {"legs": list(joint_names), "arms": [] if arm_setup is None else list(arm_setup["names"])}
+    robot_mass = float(robot.data.default_mass.sum(dim=1).mean())
+    head_ids = [i for i, n in enumerate(robot.body_names) if n == "head_link"]
     meta = {
         "checkpoint": checkpoint,
         "checkpoint_sha256_16": digest,
@@ -957,9 +986,13 @@ def main():
         target = torch.tensor(command, device=unwrapped.device)
         arm_stats = None if arm_setup is None else new_arm_stats(arm_setup, agent_cfg.clip_actions, unwrapped.num_envs,
                                                                  unwrapped.device)
-        motion_stats = MotionStats(motion_names + ["base_roll", "base_pitch"], unwrapped.step_dt,
+        motion_stats = MotionStats(motion_names + ["base_roll", "base_pitch", "base_height"], unwrapped.step_dt,
                                    args_cli.measure_steps, unwrapped.num_envs, motion_targets,
-                                   args_cli.motion_cutoff_hz, unwrapped.device)
+                                   args_cli.motion_cutoff_hz, unwrapped.device, {"base_height": "m"})
+        load_stats = LoadStats(motion_names, rated_torque, velocity_limits, motion_groups, unwrapped.num_envs,
+                               unwrapped.device)
+        start_xy = None
+        head_sq = torch.zeros(unwrapped.num_envs, dtype=torch.float64, device=unwrapped.device)
         for step in range(args_cli.warmup_steps + args_cli.measure_steps):
             actions = policy(obs)
             obs, _, _, _ = env.step(actions)
@@ -1030,8 +1063,18 @@ def main():
             if arm_stats is not None:
                 update_arm_stats(arm_stats, arm_setup, actions, robot)
             base_roll, base_pitch = tilt_angles(robot.data.projected_gravity_b)
+            root_pos = robot.data.root_pos_w
             motion_stats.update(torch.cat((robot.data.joint_pos[:, motion_ids], base_roll.unsqueeze(1),
-                                           base_pitch.unsqueeze(1)), dim=1))
+                                           base_pitch.unsqueeze(1), root_pos[:, 2:3]), dim=1))
+            sent = pre
+            if arm_setup is not None:
+                arm_raw = torch.clamp(actions[:, arm_setup["slice"]], -agent_cfg.clip_actions, agent_cfg.clip_actions)
+                sent = torch.cat((pre, arm_raw * arm_setup["scale"] + arm_setup["offset"]), dim=1)
+            load_stats.update(robot.data.applied_torque[:, motion_ids], robot.data.joint_vel[:, motion_ids], sent)
+            if start_xy is None:
+                start_xy = root_pos[:, :2].clone()
+            if head_ids:
+                head_sq += (robot.data.body_ang_vel_w[:, head_ids[0]] ** 2).sum(dim=1).double()
 
         counted = torch.clamp(counted, min=1.0)
         row = {k.split("/", 1)[-1]: v for k, v in metrics.take_log().items() if k.startswith("Gait/")}
@@ -1078,7 +1121,20 @@ def main():
         row["command"] = list(command)
         if arm_stats is not None:
             row["arms"] = {"term": arm_setup["name"], **arm_stats.summary()}
-        row["motion"] = motion_stats.summary(~ever_failed, swing_reference_p2p(swing_params, motion_names, command[0]))
+        steady = ~ever_failed
+        standing = all(abs(v) < 1e-9 for v in command)
+        period_s = applied.get("gait_period_s")
+        row["motion"] = motion_stats.summary(steady, swing_reference_p2p(swing_params, motion_names, command[0]),
+                                             None if standing or not period_s else 1.0 / float(period_s))
+        row["load"] = load_stats.summary(steady, robot_mass, row["got_vx"])
+        base = {"envs": int(steady.sum()), "drift_m": None, "drift_m_p95": None, "head_ang_vel_rms_rad_s": None}
+        if start_xy is not None and bool(steady.any()):
+            drift = (robot.data.root_pos_w[:, :2] - start_xy).norm(dim=1)[steady]
+            base["drift_m"] = float(drift.median())
+            base["drift_m_p95"] = float(torch.quantile(drift, 0.95))
+            if head_ids:
+                base["head_ang_vel_rms_rad_s"] = float((head_sq[steady] / max(load_stats.steps, 1)).sqrt().mean())
+        row["base"] = base
         results[name] = row
         print(
             "CELL %-11s cmd %+.2f/%+.2f/%+.2f got %+.3f/%+.3f/%+.3f | err %.3f/%.3f/%.3f | "
@@ -1095,7 +1151,7 @@ def main():
         )
         if arm_stats is not None:
             print_arm_row(name, row["arms"])
-        print_motion_row(name, row["motion"])
+        print_motion_row(name, row["motion"], row["load"], row["base"])
 
     inference.__exit__(None, None, None)
 

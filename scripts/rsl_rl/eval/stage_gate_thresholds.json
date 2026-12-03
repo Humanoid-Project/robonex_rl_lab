@@ -1,16 +1,38 @@
 {
-  "train": {"last_iterations": 20, "episode_length_min": 700.0, "time_out_min": 0.6},
-  "quick": {
-    "cells": ["fwd_max", "fwd_goal", "stop", "turn_still", "turn_walk_l"],
-    "failed_env_fraction_max": 0.10,
-    "err_vx_max": 0.15,
-    "err_wz_max": 0.30,
-    "swing_over_reference_max": 1.5,
-    "fast_power_frac_max": 0.25,
-    "fast_power_min_p2p_rad": 0.05,
-    "arm_offset_max_rad": 0.15,
-    "base_tilt_p2p_max_rad": 0.20,
-    "stop_p2p_max_rad": 0.10
-  },
-  "mujoco": {"err_vx_max": 0.15, "err_wz_max": 0.30, "tilt_abs_max_deg": 20.0}
+ "train": {
+  "last_iterations": 20,
+  "episode_length_min": 700.0,
+  "time_out_min": 0.6
+ },
+ "quick": {
+  "cells": [
+   "fwd_max",
+   "fwd_goal",
+   "stop",
+   "turn_still",
+   "turn_walk_l"
+  ],
+  "failed_env_fraction_max": 0.1,
+  "err_vx_max": 0.15,
+  "err_wz_max": 0.3,
+  "swing_over_reference_max": 1.5,
+  "nonharmonic_frac_max": 0.25,
+  "min_p2p_rad": 0.05,
+  "arm_offset_max_rad": 0.15,
+  "symmetry_index_max": 0.5,
+  "base_tilt_p2p_max_rad": 0.2,
+  "stop_p2p_max_rad": 0.1,
+  "stop_drift_max_m": 0.3,
+  "stop_touchdown_hz_max": 0.5,
+  "torque_rms_over_rated_max": 1.0,
+  "vel_peak_over_limit_max": 0.9,
+  "target_second_diff_max_rad": null,
+  "stride_regularity_min": null,
+  "cost_of_transport_max": null
+ },
+ "mujoco": {
+  "err_vx_max": 0.15,
+  "err_wz_max": 0.3,
+  "tilt_abs_max_deg": 20.0
+ }
 }
