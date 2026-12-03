@@ -3,9 +3,9 @@ from dataclasses import dataclass, field, replace
 
 import robonex_sdk_py
 
-SDK_PIN = "v3.3.0"
-SDK_MIN = (3, 3, 0)
-SDK_BELOW = (3, 4, 0)
+SDK_PIN = "v3.4.0"
+SDK_MIN = (3, 4, 0)
+SDK_BELOW = (3, 5, 0)
 
 
 def sdk_version_problem(version):
@@ -16,7 +16,7 @@ def sdk_version_problem(version):
     if parts is not None and len(parts) == 3 and SDK_MIN <= parts < SDK_BELOW:
         return None
     return (
-        f"deploy needs robonex-sdk-python >= 3.3.0 and < 3.4.0 (pinned {SDK_PIN} in requirements.txt; "
+        f"deploy needs robonex-sdk-python >= 3.4.0 and < 3.5.0 (pinned {SDK_PIN} in requirements.txt; "
         f"a newer SDK changes limits and must be re-pinned and re-tested first), "
         f"but robonex-sdk-python {version} is installed ({robonex_sdk_py.__file__}); install {SDK_PIN} first"
     )
@@ -44,6 +44,8 @@ from . import ver3
 DEFAULT_ACTION_MARGIN_RAD = 0.01
 RUNNER_ACTION_CLIP = 14.0
 MAX_ACTION_SCALE_RAD = 0.25
+POLICY_SLEW_MAX_SPEED = 6.0
+POLICY_SLEW_MAX_ACCEL = 120.0
 ACTION_REACH_SIGMA = 3.0
 
 JOINT_CONTROL_GAINS = {
@@ -59,7 +61,7 @@ JOINT_CONTROL_GAINS = {
     "shoulder_roll": (40.0, 2.0),
     "shoulder_yaw": (40.0, 2.0),
     "elbow": (40.0, 2.0),
-    "wrist_yaw": (10.0, 0.5),
+    "wrist_roll": (10.0, 0.5),
 }
 MOTOR_PHYSICS = {
     "rs02": {
