@@ -658,11 +658,14 @@ def print_arm_row(name, arms):
 
 
 def trained_reward_params(checkpoint, term, keys):
+    import yaml
+
     path = pathlib.Path(checkpoint).parent / "params" / "env.yaml"
+    if not path.is_file():
+        return {}
     try:
-        saved = yaml.unsafe_load(path.read_text())
-        params = saved["rewards"][term]["params"]
-    except Exception:
+        params = yaml.unsafe_load(path.read_text())["rewards"][term]["params"]
+    except (yaml.YAMLError, KeyError, TypeError):
         return {}
     return {key: params[key] for key in keys if isinstance(params, dict) and params.get(key) is not None}
 
