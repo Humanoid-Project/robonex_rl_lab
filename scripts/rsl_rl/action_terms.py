@@ -204,6 +204,9 @@ class ArmCellStats:
         return out
 
 
+MAX_HARMONIC = 5
+
+
 class MotionStats:
     def __init__(self, names, dt, steps, num_envs, targets=None, cutoff_hz=2.0, device="cpu", units=None):
         self.names = [str(n) for n in names]
@@ -231,10 +234,12 @@ class MotionStats:
         mean = x.mean(dim=0)
         centered = x - mean
         p2p = torch.quantile(x, 0.98, dim=0) - torch.quantile(x, 0.02, dim=0)
+        std = centered.pow(2).mean(dim=0).sqrt()
         rate = (x[1:] - x[:-1]).abs() / self.dt
         speed = rate.mean(dim=0)
         speed_p99 = torch.quantile(rate, 0.99, dim=0)
-        power = torch.fft.rfft(centered, dim=0).abs() ** 2
+        window = torch.hann_window(self.steps, periodic=False, dtype=x.dtype, device=x.device).reshape(-1, 1, 1)
+        power = torch.fft.rfft(centered * window, dim=0).abs() ** 2
         freq = torch.fft.rfftfreq(self.steps, d=self.dt).to(x.device)
         total = power[1:].sum(dim=0)
         active = total > 1e-12
@@ -249,7 +254,7 @@ class MotionStats:
         if gait_hz:
             width = max(0.2 * float(gait_hz), 1.5 * float(freq[1]))
             order = torch.round(freq / float(gait_hz))
-            near = ((freq - order * float(gait_hz)).abs() <= width) & (order >= 1)
+            near = ((freq - order * float(gait_hz)).abs() <= width) & (order >= 1) & (order <= MAX_HARMONIC)
             bands = {"h1": frac(near & (order == 1)), "h2": frac(near & (order == 2)), "h3plus": frac(near & (order >= 3))}
             bands["other"] = torch.where(active, 1.0 - bands["h1"] - bands["h2"] - bands["h3plus"], torch.zeros_like(total))
             lag = int(round(1.0 / (float(gait_hz) * self.dt)))
@@ -263,6 +268,7 @@ class MotionStats:
                 "mean": float(mean[:, i].mean()),
                 "p2p": float(p2p[:, i].median()),
                 "p2p_p95": float(torch.quantile(p2p[:, i], 0.95)),
+                "std": float(std[:, i].mean()),
                 "mean_abs_vel": float(speed[:, i].mean()),
                 "vel_p99": float(speed_p99[:, i].median()),
                 "fast_power_frac": float(fast_frac[:, i].mean()),
@@ -270,6 +276,8 @@ class MotionStats:
             }
             if bands is not None:
                 row["harmonic"] = {key: float(value[:, i].mean()) for key, value in bands.items()}
+                row["harmonic_amp"] = {key: float((2.0 * torch.clamp(value[:, i], min=0.0)).sqrt().mul(std[:, i]).mean())
+                                       for key, value in bands.items()}
             if regularity is not None:
                 row["stride_regularity"] = float(regularity[:, i].mean())
             if name in self.targets:
@@ -382,8 +390,8 @@ def swing_reference_p2p(reward_params, joint_names, command_vx):
 
 def tilt_angles(projected_gravity):
     g = projected_gravity
-    roll = torch.atan2(g[:, 1], -g[:, 2])
-    pitch = torch.atan2(-g[:, 0], torch.sqrt(g[:, 1] ** 2 + g[:, 2] ** 2))
+    roll = torch.atan2(-g[:, 1], -g[:, 2])
+    pitch = torch.atan2(g[:, 0], torch.sqrt(g[:, 1] ** 2 + g[:, 2] ** 2))
     return roll, pitch
 
 

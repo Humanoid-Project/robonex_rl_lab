@@ -1005,7 +1005,7 @@ def main():
                                    args_cli.motion_cutoff_hz, unwrapped.device, {"base_height": "m"})
         load_stats = LoadStats(motion_names, rated_torque, velocity_limits, motion_groups, unwrapped.num_envs,
                                unwrapped.device)
-        start_xy = None
+        start_xy = last_xy = None
         head_sq = torch.zeros(unwrapped.num_envs, dtype=torch.float64, device=unwrapped.device)
         for step in range(args_cli.warmup_steps + args_cli.measure_steps):
             actions = policy(obs)
@@ -1025,8 +1025,9 @@ def main():
                 worst_excess = torch.maximum(worst_excess, over.amax(dim=0))
                 min_margin = torch.minimum(min_margin, margin.amin(dim=0))
             if step < args_cli.warmup_steps:
-                metrics._reset_state()
-                metrics.take_log()
+                if step == args_cli.warmup_steps - 1:
+                    metrics._reset_state()
+                    metrics.take_log()
                 continue
             metrics.update(unwrapped)
             lin = yaw_frame_lin_vel(unwrapped)
@@ -1076,6 +1077,8 @@ def main():
             counted += 1.0
             if arm_stats is not None:
                 update_arm_stats(arm_stats, arm_setup, actions, robot)
+            if bool(unwrapped.termination_manager.time_outs.any()):
+                continue
             base_roll, base_pitch = tilt_angles(robot.data.projected_gravity_b)
             root_pos = robot.data.root_pos_w
             motion_stats.update(torch.cat((robot.data.joint_pos[:, motion_ids], base_roll.unsqueeze(1),
@@ -1087,6 +1090,7 @@ def main():
             load_stats.update(robot.data.applied_torque[:, motion_ids], robot.data.joint_vel[:, motion_ids], sent)
             if start_xy is None:
                 start_xy = root_pos[:, :2].clone()
+            last_xy = root_pos[:, :2].clone()
             if head_ids:
                 head_sq += (robot.data.body_ang_vel_w[:, head_ids[0]] ** 2).sum(dim=1).double()
 
@@ -1141,9 +1145,10 @@ def main():
         row["motion"] = motion_stats.summary(steady, swing_reference_p2p(swing_params, motion_names, command[0]),
                                              None if standing or not period_s else 1.0 / float(period_s))
         row["load"] = load_stats.summary(steady, robot_mass, row["got_vx"])
+        row["load"]["target_source"] = "policy request after the runner clip, before the action term's fence and slew"
         base = {"envs": int(steady.sum()), "drift_m": None, "drift_m_p95": None, "head_ang_vel_rms_rad_s": None}
         if start_xy is not None and bool(steady.any()):
-            drift = (robot.data.root_pos_w[:, :2] - start_xy).norm(dim=1)[steady]
+            drift = (last_xy - start_xy).norm(dim=1)[steady]
             base["drift_m"] = float(drift.median())
             base["drift_m_p95"] = float(torch.quantile(drift, 0.95))
             if head_ids:

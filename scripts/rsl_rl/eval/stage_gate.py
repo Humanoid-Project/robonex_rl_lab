@@ -22,6 +22,12 @@ def check(checks, name, value, limit, kind):
     checks.append({"name": name, "value": value, "limit": limit, "kind": kind, "ok": ok})
 
 
+def worst(*values):
+    if any(v is None or not math.isfinite(v) for v in values):
+        return None
+    return max(values)
+
+
 def parse_train_log(text):
     rows, row = [], None
     for line in ANSI.sub("", text).replace("\r", "\n").split("\n"):
@@ -85,9 +91,13 @@ def gate_quick(result, limits):
             if m.get("p2p_over_reference") is not None:
                 check(checks, label + ".swing_over_reference", m["p2p_over_reference"],
                       limits["swing_over_reference_max"], "max")
+            if not standing and "harmonic" not in m:
+                missing(label + ".harmonic")
             if "harmonic" in m:
-                check(checks, label + ".nonharmonic_amp", m["p2p"] * math.sqrt(max(m["harmonic"]["other"], 0.0)),
-                      limits["nonharmonic_amp_max_rad"], "max")
+                amp = m.get("harmonic_amp") or {}
+                check(checks, label + ".nonharmonic_amp", amp.get("other"), limits["nonharmonic_amp_max_rad"], "max")
+                if "mean_minus_target" in m:
+                    check(checks, label + ".double_gait_amp", amp.get("h2"), limits.get("arm_double_gait_amp_max_rad"), "max")
                 if m["p2p"] >= limits["min_p2p_rad"]:
                     check(checks, label + ".stride_regularity", m.get("stride_regularity"),
                           limits.get("stride_regularity_min"), "min")
@@ -109,13 +119,12 @@ def gate_quick(result, limits):
             for group, values in (load.get("target_second_diff_rad") or {}).items():
                 check(checks, "%s.target_second_diff.%s" % (cell, group), values["mean"],
                       limits.get("target_second_diff_max_rad"), "max")
-            if not standing:
+            if abs(row["command"][0]) > 0.05:
                 check(checks, cell + ".cost_of_transport", load.get("cost_of_transport"),
                       limits.get("cost_of_transport_max"), "max")
         if standing:
             check(checks, cell + ".drift_m", (row.get("base") or {}).get("drift_m"), limits["stop_drift_max_m"], "max")
-            check(checks, cell + ".touchdown_hz", max(row.get("touchdown_hz_l", float("nan")),
-                                                       row.get("touchdown_hz_r", float("nan"))),
+            check(checks, cell + ".touchdown_hz", worst(row.get("touchdown_hz_l"), row.get("touchdown_hz_r")),
                   limits["stop_touchdown_hz_max"], "max")
     return checks
 
@@ -126,24 +135,33 @@ def gate_mujoco(results, limits):
         label = Path(path).stem
         checks.append({"name": label + ".no_fall", "value": float(bool(result.get("fall_detected"))), "limit": 0.0,
                        "kind": "max", "ok": not result.get("fall_detected") and result.get("status") == "timeout"})
-        tilt = max(result.get("roll_abs_max_deg", float("nan")), result.get("pitch_abs_max_deg", float("nan")))
-        check(checks, label + ".tilt_abs_max_deg", tilt, limits["tilt_abs_max_deg"], "max")
-        for i, segment in enumerate(result.get("segments", [])):
-            check(checks, "%s.seg%d.err_vx" % (label, i), abs(segment["err_vx"]), limits["err_vx_max"], "max")
-            check(checks, "%s.seg%d.err_wz" % (label, i), abs(segment["err_wz"]), limits["err_wz_max"], "max")
+        check(checks, label + ".tilt_abs_max_deg", worst(result.get("roll_abs_max_deg"), result.get("pitch_abs_max_deg")),
+              limits["tilt_abs_max_deg"], "max")
+        segments = result.get("segments") or []
+        if not segments:
+            checks.append({"name": label + ".segments", "value": None, "limit": None, "kind": "present", "ok": False})
+        for i, segment in enumerate(segments):
+            for key, limit in (("err_vx", "err_vx_max"), ("err_wz", "err_wz_max")):
+                value = segment.get(key)
+                check(checks, "%s.seg%d.%s" % (label, i, key), None if value is None else abs(value), limits[limit], "max")
     if not results:
         checks.append({"name": "results", "value": None, "limit": None, "kind": "present", "ok": False})
     return checks
 
 
-def report(stage, checks, out):
-    failed = [c for c in checks if not c["ok"]]
+def report(stage, checks, out, advisory=()):
+    for c in checks:
+        c["advisory"] = c["name"].rsplit(".", 1)[-1].split("@")[0] in advisory
+    failed = [c for c in checks if not c["ok"] and not c["advisory"]]
+    notes = [c for c in checks if not c["ok"] and c["advisory"]]
     verdict = "PASS" if not failed else "FAIL"
-    for c in failed:
-        print("GATE %s FAIL %s value %s limit %s (%s)" % (stage, c["name"], c["value"], c["limit"], c["kind"]))
-    print("GATE %s %s checks %d failed %d" % (stage, verdict, len(checks), len(failed)), flush=True)
+    for label, rows in (("NOTE", notes), ("FAIL", failed)):
+        for c in rows:
+            print("GATE %s %s %s value %s limit %s (%s)" % (stage, label, c["name"], c["value"], c["limit"], c["kind"]))
+    print("GATE %s %s checks %d failed %d notes %d" % (stage, verdict, len(checks), len(failed), len(notes)), flush=True)
     if out:
-        Path(out).write_text(json.dumps({"stage": stage, "verdict": verdict, "failed": failed, "checks": checks}, indent=1))
+        Path(out).write_text(json.dumps({"stage": stage, "verdict": verdict, "failed": failed, "notes": notes,
+                                         "checks": checks}, indent=1))
     return 0 if not failed else 3
 
 
@@ -161,7 +179,7 @@ def main(argv=None):
         checks = gate_quick(json.loads(Path(args.inputs[0]).read_text()), limits)
     else:
         checks = gate_mujoco([(p, json.loads(Path(p).read_text())) for p in args.inputs], limits)
-    return report(args.stage, checks, args.out)
+    return report(args.stage, checks, args.out, limits.get("advisory", ()))
 
 
 if __name__ == "__main__":
