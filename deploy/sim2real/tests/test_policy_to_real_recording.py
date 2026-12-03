@@ -60,7 +60,7 @@ class RichImuDriver(FakeImuDriver):
 
 
 def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_overrides=None, real_roll_pairs=False,
-                    recheck_overrides=None, allow_placeholder_limits=True, contract=None):
+                    recheck_overrides=None, contract=None):
     import safety
 
     contract = contract or make_contract()
@@ -165,7 +165,7 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
         monkeypatch.setattr(module.PolicyRunner, "step", failing_step)
     path = tmp_path / "live.csv"
     args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, keyboard=False,
-                           duration=2.0, telemetry=path, allow_placeholder_limits=allow_placeholder_limits)
+                           duration=2.0, telemetry=path)
     error = None
     try:
         monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", contract.robot_model, raising=False)

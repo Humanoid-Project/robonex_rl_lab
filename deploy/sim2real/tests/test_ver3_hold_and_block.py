@@ -62,10 +62,9 @@ def test_ver3_with_no_model_blocked_holds_all_twelve_at_zero_after_the_legs(modu
     assert list(rows[0])[-1] == "stop_reason"
 
 
-def test_ver3_without_placeholder_consent_is_refused(modules, monkeypatch, tmp_path):
-    _, ptr = modules
-    run = run_full_deploy(ptr, monkeypatch, tmp_path, contract=make_contract(), allow_placeholder_limits=False)
-    assert run.error is not None and "placeholder limits" in str(run.error) and run.opened == []
+def test_arm_and_neck_need_no_extra_consent():
+    assert not hasattr(bench, "add_placeholder_consent_flag") and not hasattr(bench, "PLACEHOLDER_CONSENT_FLAG")
+    bench.motion_gate(list(range(1, 13)) + AUX_IDS)
 
 
 def test_stop_idle_motors_sends_stop_frames_to_17_and_22_too():

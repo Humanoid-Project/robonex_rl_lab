@@ -34,16 +34,8 @@ def test_bench_variant_refuses_ver2_names(name):
     assert bench.VARIANT_IDS == {"ver3": tuple(range(1, 13)) + tuple(range(16, 28))}
 
 
-def test_placeholder_banner_wording(capsys):
+def test_banner_treats_arm_limits_like_leg_limits(capsys):
     ids = [16, 17, 18, 19, 20]
     bench.print_banner("ver3", "test", ids, {mid: mid for mid in ids}, "model.xml", interface="virtual")
     out = capsys.readouterr().out
-    placeholders = [mid for mid in ids if 16 <= mid <= 27]
-    if placeholders:
-        cad = [mid for mid in placeholders if mid in (17, 18, 19, 22, 23, 24, 27)]
-        rest = [mid for mid in placeholders if mid not in cad]
-        assert (f"PLACEHOLDER : limits of ID {bench.format_ids(placeholders)} are not measured "
-                f"(CAD contact edges: {bench.format_ids(cad)}; placeholders: {bench.format_ids(rest)})") in out
-    else:
-        assert "PLACEHOLDER" not in out
-    assert "unmeasured" not in out
+    assert "placeholder" not in out.lower() and "not measured" not in out and "unmeasured" not in out

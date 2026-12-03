@@ -45,11 +45,6 @@ def _limit_text(mid):
     return f"{math.degrees(lower):+.1f}..{math.degrees(upper):+.1f}"
 
 
-def _expected_placeholders(motor_ids):
-    found = [mid for mid in motor_ids if 16 <= mid <= 27]
-    return found
-
-
 def _rows(out, after):
     rows = {}
     for line in out.split(after, 1)[1].splitlines():
@@ -95,11 +90,7 @@ def test_dry_run_all_banner(variant, tmp_path, monkeypatch, capsys):
         assert f"has no actuator for {len(missing)} {variant} motor(s): {fmt(missing)}" in out
     else:
         assert "Not in sim" not in out and "WARNING" not in out
-    placeholders = _expected_placeholders(ids)
-    if placeholders:
-        assert f"PLACEHOLDER : limits of ID {fmt(placeholders)} are not measured " in out
-    else:
-        assert "PLACEHOLDER" not in out
+    assert "PLACEHOLDER" not in out
     rows = _rows(out, "Dry run:")
     assert sorted(rows) == ids
     for mid in ids:
@@ -109,7 +100,7 @@ def test_dry_run_all_banner(variant, tmp_path, monkeypatch, capsys):
         if mid not in bench.LEG_MOTOR_IDS:
             assert _limit_text(mid) in line
         assert ("not in sim" in line) == (mid in missing)
-        assert ("PLACEHOLDER" in line) == (mid in placeholders)
+
 
 
 def test_dry_run_default_legs_ver3(tmp_path, monkeypatch, capsys):

@@ -129,7 +129,7 @@ python3 sim2sim/isaac2mujoco.py \
 
 ## sim2real
 
-Hardware tools drive `ver3` only; CAN channels from `~/.config/robonex/bus_map.json` (default below). A tool that enables any arm or head motor (`16`–`27`) needs `--allow-placeholder-limits`.
+Hardware tools drive `ver3` only; CAN channels from `~/.config/robonex/bus_map.json` (default below).
 
 | ID | Joint | Group | Model | Default CAN |
 | --- | --- | --- | --- | --- |
@@ -159,7 +159,6 @@ Runs a Ver.3 policy on the 12 leg motors and holds the 12 arm/neck motors (`16`�
 | - | `--approach-tolerance-deg` | `1.0` | Default-pose tolerance before policy control |
 | - | `--fresh-feedback` | Off | Repeat each motor's last MIT frame at the start of every tick and wait up to 5 ms for the replies |
 | - | `--allow-foreign-readers` | Off | Start even when the CAN channels already carry traffic; warn instead of refusing (bench only) |
-| - | `--allow-placeholder-limits` | Off | Allow the arm and head motors `16`–`27` to be enabled inside their unmeasured limits |
 
 ```bash
 # Example
@@ -168,7 +167,6 @@ source .venv/bin/activate
 
 python3 sim2real/isaac2real.py \
   --policy policies/<run>/policy.onnx \
-  --allow-placeholder-limits \
   --keyboard \
   --approach-tolerance-deg 5 \
   --telemetry \
@@ -284,7 +282,6 @@ Bench tools between the MuJoCo fixed scene and the real motors. The bench tools 
 | - | `--remote` | - | Host running `slider_sender.py`; no viewer here, slider targets come over UDP port `47021` |
 | - | `--dry-run` | Off | Print variant, buses and the per-motor kp/kd/limit table, then exit; no CAN bus is opened |
 | - | `--allow-foreign-readers` | Off | Start even when the CAN channels already carry traffic; warn instead of refusing |
-| - | `--allow-placeholder-limits` | Off | Allow the arm and head motors `16`–`27` to be enabled inside their unmeasured limits |
 
 ```bash
 # Example
@@ -297,7 +294,7 @@ python3 etc/mujoco_real_bridge/mujoco_to_real.py --dry-run --motor-id all
 python3 etc/mujoco_real_bridge/mujoco_to_real.py
 python3 etc/mujoco_real_bridge/mujoco_to_real.py --motor-id left_leg
 python3 etc/mujoco_real_bridge/mujoco_to_real.py --motor-id 4
-python3 etc/mujoco_real_bridge/mujoco_to_real.py --motor-id head --allow-placeholder-limits
+python3 etc/mujoco_real_bridge/mujoco_to_real.py --motor-id head
 
 # Jetson without a display (run inside tmux)
 python3 etc/mujoco_real_bridge/mujoco_to_real.py --remote <laptop-ip>

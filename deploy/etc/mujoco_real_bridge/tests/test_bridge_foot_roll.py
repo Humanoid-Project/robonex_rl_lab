@@ -158,10 +158,8 @@ class _NoViewer:
         pass
 
 
-@pytest.mark.parametrize("consent", [False, True])
-def test_mujoco_to_real_aux_motor_needs_placeholder_consent_before_can(consent, tmp_path, monkeypatch, capsys):
-    argv = ["--motor-id", "1", "27"] + (["--allow-placeholder-limits"] if consent else [])
-    args = mujoco_to_real.parse_args(argv)
+def test_mujoco_to_real_neck_motor_goes_on_to_the_preflight_like_a_leg(tmp_path, monkeypatch, capsys):
+    args = mujoco_to_real.parse_args(["--motor-id", "1", "27"])
     monkeypatch.setattr(mujoco_to_real, "parse_args", lambda argv=None: args)
     reached = []
 
@@ -177,7 +175,9 @@ def test_mujoco_to_real_aux_motor_needs_placeholder_consent_before_can(consent, 
     monkeypatch.setattr(mujoco_to_real, "LocalViewer", _NoViewer)
     assert mujoco_to_real.main([]) == 1
     out = capsys.readouterr().out
-    if consent:
-        assert reached and "Placeholder : motor IDs 27 move inside placeholder limits" in out
-    else:
-        assert not reached and "motor IDs 27 have placeholder limits" in out and "--allow-placeholder-limits" in out
+    assert reached == [[1, 27]] and "placeholder" not in out.lower()
+
+
+def test_mujoco_to_real_no_longer_takes_the_placeholder_flag():
+    with pytest.raises(SystemExit):
+        mujoco_to_real.parse_args(["--motor-id", "27", "--allow-placeholder-limits"])

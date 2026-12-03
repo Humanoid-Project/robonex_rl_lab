@@ -6,7 +6,7 @@ import time
 
 import can
 from robonex_sdk_py.robot.buses import CAN_BITRATE, bus_map_path
-from robonex_sdk_py.robot.joints import ACTUATED_JOINTS, ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_HARDWARE_NAME, MOTOR_BY_ID
+from robonex_sdk_py.robot.joints import ACTUATED_JOINTS, ALL_MOTORS, MOTOR_BY_HARDWARE_NAME, MOTOR_BY_ID
 from robonex_sdk_py.robstride.specs import MOTOR_SPECS
 
 from robot_defs.robot import CONTROL_GAINS_BY_ID, VER3, VER3_MODELS
@@ -32,40 +32,6 @@ MOTOR_BY_NAME.update(MOTOR_BY_HARDWARE_NAME)
 SYS_NET = Path("/sys/class/net")
 FOREIGN_TRAFFIC_WAIT_S = 0.5
 FOREIGN_HAND_CHECK = "ps -eo pid,lstart,tty,args | grep -E 'python|candump|cansend' | grep -v grep"
-PLACEHOLDER_LIMIT_MOTOR_IDS = tuple(sorted(motor_id for motor_id in MOTOR_BY_ID if motor_id not in JOINT_BY_ID))
-CAD_LIMIT_MOTOR_IDS = (17, 18, 19, 22, 23, 24, 27)
-PLACEHOLDER_CONSENT_FLAG = "--allow-placeholder-limits"
-
-
-class PlaceholderLimitError(ValueError):
-    pass
-
-
-def limit_status(motor_id):
-    if motor_id in CAD_LIMIT_MOTOR_IDS:
-        return "cad"
-    if motor_id in PLACEHOLDER_LIMIT_MOTOR_IDS:
-        return "placeholder"
-    if motor_id in JOINT_BY_ID:
-        return "measured"
-    raise ValueError(f"motor ID {motor_id} is not a registered motor")
-
-
-def placeholder_motor_ids(motor_ids):
-    return tuple(sorted({motor_id for motor_id in motor_ids if limit_status(motor_id) != "measured"}))
-
-
-def require_placeholder_consent(motor_ids, allowed):
-    found = placeholder_motor_ids(motor_ids)
-    if found and not allowed:
-        ids = ", ".join(str(motor_id) for motor_id in found)
-        raise PlaceholderLimitError(
-            f"motor IDs {ids} have placeholder limits (not measured); "
-            f"pass {PLACEHOLDER_CONSENT_FLAG} to move them inside those limits"
-        )
-    return found
-
-
 def variant_name(value):
     if value in VER2_NAMES:
         raise ValueError(f"{value} is {VER2_NOTE}")
@@ -78,33 +44,10 @@ def resolve_variant():
     return VER3.name, "robonex-sdk-python 3 (Ver.3 only)"
 
 
-def add_placeholder_consent_flag(parser):
-    parser.add_argument(
-        PLACEHOLDER_CONSENT_FLAG,
-        dest="allow_placeholder_limits",
-        action="store_true",
-        help=(
-            "Allow arm and head motors (IDs 16-27), whose limits are not measured yet (CAD contact edges or placeholders), to be enabled "
-            "and moved inside those limits; without it any such motor is refused before a CAN bus is opened"
-        ),
-    )
-
-
-def motion_gate(motor_ids, allow_placeholder_limits):
+def motion_gate(motor_ids):
     from robonex_can import refuse_blocked_motors
 
     refuse_blocked_motors(motor_ids)
-    return placeholder_consent(motor_ids, allow_placeholder_limits)
-
-
-def placeholder_consent(motor_ids, allowed):
-    try:
-        found = require_placeholder_consent(motor_ids, allowed)
-    except PlaceholderLimitError as error:
-        raise RuntimeError(f"{error}. Motors will not be enabled.") from None
-    if found:
-        print(f"Placeholder : motor IDs {format_ids(found)} move inside placeholder limits ({PLACEHOLDER_CONSENT_FLAG})")
-    return found
 
 
 def format_ids(motor_ids):
@@ -180,11 +123,6 @@ def bench_gains(motor_ids, scale=1.0):
         if kp * scale > spec.kp_max or kd * scale > spec.kd_max:
             capped.append(mid)
     return kp_by_motor, kd_by_motor, capped
-
-
-def placeholder_ids(motor_ids):
-    found = set(placeholder_motor_ids(motor_ids))
-    return [mid for mid in motor_ids if mid in found]
 
 
 def bus_plan(motor_ids):
@@ -318,12 +256,6 @@ def print_banner(variant, source, motor_ids, actuator_ids, model_name, not_in_si
     not_simulated = [mid for mid in motor_ids if mid not in actuator_ids]
     if not_simulated:
         print(f"Not in sim  : {len(not_simulated)} selected — {format_ids(not_simulated)} ({not_in_sim})")
-    placeholders = placeholder_ids(motor_ids)
-    if placeholders:
-        cad = [mid for mid in placeholders if limit_status(mid) == "cad"]
-        guessed = [mid for mid in placeholders if mid not in cad]
-        print(f"PLACEHOLDER : limits of ID {format_ids(placeholders)} are not measured "
-              f"(CAD contact edges: {format_ids(cad)}; placeholders: {format_ids(guessed)}); kp/kd from robot_defs")
 
 
 def print_table(headers, rows, indent="  "):

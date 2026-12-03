@@ -31,7 +31,6 @@ from robonex_can import (
 from robonex_can import MOTOR_BY_ID, MOTOR_MODELS, blocked_motor_problem
 from bench import (
     VARIANT_IDS,
-    add_placeholder_consent_flag,
     bench_gains,
     channel_problems,
     check_foreign_traffic,
@@ -40,7 +39,6 @@ from bench import (
     format_ids,
     open_checked,
     motion_gate,
-    placeholder_ids,
     print_banner,
     print_table,
     resolve_motor_ids,
@@ -99,7 +97,6 @@ def parse_args(argv=None):
                         help="Resolve variant, motors, gains, limits and buses and print the start table; no CAN bus is opened")
     parser.add_argument("--allow-foreign-readers", action="store_true",
                         help="Start even when the CAN channels already carry traffic from another program; warn instead of refusing")
-    add_placeholder_consent_flag(parser)
     args = parser.parse_args(argv)
     try:
         args.variant, args.variant_source = resolve_variant()
@@ -144,12 +141,11 @@ def validate_args(args):
 
 
 def print_motor_table(args, motor_ids, hard_limits, actuator_ids, capped):
-    placeholders = set(placeholder_ids(motor_ids))
     rows = []
     for mid in motor_ids:
         joint = MOTOR_BY_ID[mid]
         lower, upper = hard_limits[mid]
-        notes = [text for flag, text in ((mid in placeholders, "PLACEHOLDER"), (mid in capped, "capped")) if flag]
+        notes = ["capped"] if mid in capped else []
         rows.append([
             mid, JOINT_MAP[mid], joint.motor_model, joint.channel,
             f"{args.kp[mid]:g}", f"{args.kd[mid]:g}",
@@ -190,9 +186,6 @@ def dry_run_report(args, motor_ids, model_path, hard_limits, actuator_ids, cappe
     blocked = blocked_motor_problem(motor_ids)
     if blocked:
         blockers.append(blocked)
-    placeholders = placeholder_ids(motor_ids)
-    if placeholders and not args.allow_placeholder_limits:
-        blockers.append(f"motor IDs {format_ids(placeholders)} have placeholder limits: pass --allow-placeholder-limits")
     if blockers:
         print("A real run would stop before enabling:\n  " + "\n  ".join(blockers))
     print(f"Would enable ID {format_ids(motor_ids)} after the preflight zero check and the Enter confirmation.")
@@ -610,7 +603,7 @@ def run(args):
     if args.dry_run:
         dry_run_report(args, motor_ids, model_path, hard_limits, actuator_ids, capped)
         return
-    motion_gate(motor_ids, args.allow_placeholder_limits)
+    motion_gate(motor_ids)
     data = mujoco.MjData(model)
     data.ctrl[:] = 0.0
     mujoco.mj_forward(model, data)

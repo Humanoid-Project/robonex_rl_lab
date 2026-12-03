@@ -102,7 +102,7 @@ from safety import (
     tilt_reason,
     wrap_to_pi,
 )
-from bench import add_placeholder_consent_flag, check_foreign_traffic, motion_gate
+from bench import check_foreign_traffic, motion_gate
 from gravity_bc import GravityBC
 
 DEG = math.pi / 180.0
@@ -2354,7 +2354,7 @@ def run_deploy(policy_path, contract, args):
     exit_text = "completed"
     fresh = None
     try:
-        motion_gate(control_ids, getattr(args, "allow_placeholder_limits", False))
+        motion_gate(control_ids)
         check_foreign_traffic(control_ids, SETTINGS.interface, allow=getattr(args, "allow_foreign_readers", False))
         buses, motors, hubs = open_hardware(control_ids, SETTINGS.interface, SETTINGS.host_id)
         idle = stop_idle_motors(buses, control_ids, SETTINGS.host_id)
@@ -2821,7 +2821,6 @@ def parse_args(argv=None):
             "(another reader or sender is running); prints a warning instead of refusing. Bench use only"
         ),
     )
-    add_placeholder_consent_flag(parser)
     parser.add_argument(
         "--ankle-gain-scale",
         type=float,
