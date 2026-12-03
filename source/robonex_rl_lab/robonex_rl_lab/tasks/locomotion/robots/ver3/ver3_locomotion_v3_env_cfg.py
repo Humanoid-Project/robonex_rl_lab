@@ -28,17 +28,19 @@ HANG_POSE = {name: round(math.radians(deg), 6) for name, deg in HANG_POSE_DEG.it
 HANG_SWING_AMPLITUDE = 0.25
 
 
-def add_hang_pose(cfg) -> None:
-    if set(HANG_POSE) != set(v3.ARM_JOINTS):
-        raise ValueError(f"hang pose joints {sorted(HANG_POSE)} differ from the arm joints {sorted(v3.ARM_JOINTS)}")
-    for name, value in HANG_POSE.items():
+def add_hang_pose(cfg, pose=None, amplitude=None) -> None:
+    pose = HANG_POSE if pose is None else pose
+    amplitude = HANG_SWING_AMPLITUDE if amplitude is None else amplitude
+    if set(pose) != set(v3.ARM_JOINTS):
+        raise ValueError(f"hang pose joints {sorted(pose)} differ from the arm joints {sorted(v3.ARM_JOINTS)}")
+    for name, value in pose.items():
         low, high = cfg.actions.arm_pos.clip[name]
         if not low <= value <= high:
             raise ValueError(f"hang pose {name} = {value} is outside the arm action clip ({low}, {high})")
-    cfg.actions.arm_pos.offset = dict(HANG_POSE)
+    cfg.actions.arm_pos.offset = dict(pose)
     params = cfg.rewards.joint_deviation_arms.params
-    params["pose"] = dict(HANG_POSE)
-    params["amplitude"] = HANG_SWING_AMPLITUDE
+    params["pose"] = dict(pose)
+    params["amplitude"] = amplitude
 
 
 @configclass
