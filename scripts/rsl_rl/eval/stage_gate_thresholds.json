@@ -1,0 +1,16 @@
+{
+  "train": {"last_iterations": 20, "episode_length_min": 700.0, "time_out_min": 0.6},
+  "quick": {
+    "cells": ["fwd_max", "fwd_goal", "stop", "turn_still", "turn_walk_l"],
+    "failed_env_fraction_max": 0.10,
+    "err_vx_max": 0.15,
+    "err_wz_max": 0.30,
+    "swing_over_reference_max": 1.5,
+    "fast_power_frac_max": 0.25,
+    "fast_power_min_p2p_rad": 0.05,
+    "arm_offset_max_rad": 0.15,
+    "base_tilt_p2p_max_rad": 0.20,
+    "stop_p2p_max_rad": 0.10
+  },
+  "mujoco": {"err_vx_max": 0.15, "err_wz_max": 0.30, "tilt_abs_max_deg": 20.0}
+}
