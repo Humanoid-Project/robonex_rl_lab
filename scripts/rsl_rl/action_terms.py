@@ -204,6 +204,84 @@ class ArmCellStats:
         return out
 
 
+class MotionStats:
+    def __init__(self, names, dt, steps, num_envs, targets=None, cutoff_hz=2.0, device="cpu"):
+        self.names = [str(n) for n in names]
+        self.dt = float(dt)
+        self.cutoff_hz = float(cutoff_hz)
+        self.targets = {n: float(v) for n, v in (targets or {}).items() if n in self.names}
+        self.series = torch.zeros(int(steps), int(num_envs), len(self.names), dtype=torch.float32, device=device)
+        self.steps = 0
+
+    def update(self, values):
+        if self.steps < self.series.shape[0]:
+            self.series[self.steps] = values
+            self.steps += 1
+
+    def summary(self, valid=None, reference_p2p=None):
+        out = {"channels": list(self.names), "samples_per_env": int(self.steps), "cutoff_hz": self.cutoff_hz,
+               "envs": 0, "per_channel": {}}
+        x = self.series[: self.steps].double()
+        if valid is not None:
+            x = x[:, valid]
+        if self.steps < 8 or x.shape[1] == 0:
+            return out
+        out["envs"] = int(x.shape[1])
+        mean = x.mean(dim=0)
+        low = torch.quantile(x, 0.02, dim=0)
+        high = torch.quantile(x, 0.98, dim=0)
+        p2p = high - low
+        speed = (x[1:] - x[:-1]).abs().mean(dim=0) / self.dt
+        power = torch.fft.rfft(x - mean, dim=0).abs() ** 2
+        freq = torch.fft.rfftfreq(self.steps, d=self.dt).to(x.device)
+        total = power[1:].sum(dim=0)
+        fast = power[freq > self.cutoff_hz].sum(dim=0)
+        active = total > 1e-12
+        fast_frac = torch.where(active, fast / torch.clamp(total, min=1e-12), torch.zeros_like(total))
+        peak = freq[1:][power[1:].argmax(dim=0)]
+        peak = torch.where(active, peak, torch.zeros_like(peak))
+
+        def mid(values):
+            return float(values.median())
+
+        for i, name in enumerate(self.names):
+            row = {
+                "mean_rad": float(mean[:, i].mean()),
+                "p2p_rad": mid(p2p[:, i]),
+                "p2p_rad_p95": float(torch.quantile(p2p[:, i], 0.95)),
+                "mean_abs_vel_rad_s": float(speed[:, i].mean()),
+                "fast_power_frac": float(fast_frac[:, i].mean()),
+                "peak_hz": mid(peak[:, i]),
+            }
+            if name in self.targets:
+                row["target_rad"] = self.targets[name]
+                row["mean_minus_target_rad"] = row["mean_rad"] - self.targets[name]
+            reference = (reference_p2p or {}).get(name)
+            if reference is not None:
+                row["reference_p2p_rad"] = float(reference)
+                row["p2p_over_reference"] = row["p2p_rad"] / reference if reference > 1e-9 else None
+            out["per_channel"][name] = row
+        return out
+
+
+def swing_reference_p2p(reward_params, joint_names, command_vx):
+    if not reward_params:
+        return {}
+    amplitude = reward_params.get("amplitude")
+    speed_ref = reward_params.get("speed_ref")
+    if amplitude is None or not speed_ref:
+        return {}
+    gain = min(abs(float(command_vx)) / float(speed_ref), 1.0)
+    return {n: 2.0 * float(amplitude) * gain for n in joint_names if "shoulder_pitch" in n}
+
+
+def tilt_angles(projected_gravity):
+    g = projected_gravity
+    roll = torch.atan2(g[:, 1], -g[:, 2])
+    pitch = torch.atan2(-g[:, 0], torch.sqrt(g[:, 1] ** 2 + g[:, 2] ** 2))
+    return roll, pitch
+
+
 def pearson_per_env(sums, count, min_std=1e-6):
     if count < 2:
         return {"mean": None, "min": None, "max": None, "envs": 0}

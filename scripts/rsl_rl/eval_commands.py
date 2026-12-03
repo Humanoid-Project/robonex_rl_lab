@@ -15,6 +15,7 @@ parser.add_argument("--num_envs", type=int, default=512)
 parser.add_argument("--checkpoint", type=str, required=True)
 parser.add_argument("--warmup_steps", type=int, default=120)
 parser.add_argument("--measure_steps", type=int, default=880)
+parser.add_argument("--motion_cutoff_hz", type=float, default=2.0)
 parser.add_argument("--out", type=str, default=None)
 parser.add_argument("--cells", type=str, default=None)
 parser.add_argument("--seed", type=int, default=0, help="Environment seed; keep fixed across compared checkpoints")
@@ -92,7 +93,8 @@ import torch
 from rsl_rl.runners import OnPolicyRunner
 
 import robonex_rl_lab.tasks  # noqa: F401
-from action_terms import ArmCellStats, action_blocks, extra_action_term_issues, swing_columns, term_config, term_rows
+from action_terms import (ArmCellStats, MotionStats, action_blocks, extra_action_term_issues, swing_columns,
+                          swing_reference_p2p, term_config, term_rows, tilt_angles)
 from deploy_effects import (
     BASE_COM_EVENT,
     BASE_LOAD_EVENT,
@@ -655,6 +657,28 @@ def print_arm_row(name, arms):
     )
 
 
+def print_motion_row(name, motion):
+    rows = motion["per_channel"]
+    if not rows:
+        print("MOTION %-11s n/a" % name, flush=True)
+        return
+    widest = max(rows, key=lambda n: rows[n]["p2p_rad"])
+    fastest = max(rows, key=lambda n: rows[n]["fast_power_frac"] * rows[n]["p2p_rad"])
+    offsets = {n: abs(r["mean_minus_target_rad"]) for n, r in rows.items() if "mean_minus_target_rad" in r}
+    ratios = {n: r["p2p_over_reference"] for n, r in rows.items() if r.get("p2p_over_reference") is not None}
+    off = max(offsets, key=offsets.get) if offsets else None
+    ratio = max(ratios, key=ratios.get) if ratios else None
+    print(
+        "MOTION %-11s p2p_max %.3f@%s | fast %.2f@%s | off_target %s | p2p/ref %s | base_roll %.3f base_pitch %.3f"
+        % (name, rows[widest]["p2p_rad"], widest.replace("_joint", ""),
+           rows[fastest]["fast_power_frac"], fastest.replace("_joint", ""),
+           "n/a" if off is None else "%+.3f@%s" % (rows[off]["mean_minus_target_rad"], off.replace("_joint", "")),
+           "n/a" if ratio is None else "%.2f@%s" % (ratios[ratio], ratio.replace("_joint", "")),
+           rows["base_roll"]["p2p_rad"], rows["base_pitch"]["p2p_rad"]),
+        flush=True,
+    )
+
+
 def main():
     wanted = expand_cells(args_cli.cells.split(",") if args_cli.cells else list(CELLS))
     unknown = [name for name in wanted if name not in CELLS and name not in TRANSITION_CELLS]
@@ -835,6 +859,13 @@ def main():
         arm_name, arm_term, arm_slice = extra_blocks[0]
         applied["extra_action_terms"] = {arm_name: term_config(arm_term, unwrapped.device)}
         arm_setup = arm_cell_setup(arm_name, arm_term, arm_slice, robot, joint_names, unwrapped.device)
+    motion_names = list(joint_names) + ([] if arm_setup is None else list(arm_setup["names"]))
+    articulation_names = list(robot.joint_names)
+    motion_ids = [articulation_names.index(n) for n in motion_names]
+    motion_targets = {} if arm_setup is None else dict(zip(arm_setup["names"], arm_setup["offset"][0].tolist()))
+    swing_params = None
+    if "joint_deviation_arms" in unwrapped.reward_manager.active_terms:
+        swing_params = dict(unwrapped.reward_manager.get_term_cfg("joint_deviation_arms").params)
     meta = {
         "checkpoint": checkpoint,
         "checkpoint_sha256_16": digest,
@@ -926,6 +957,9 @@ def main():
         target = torch.tensor(command, device=unwrapped.device)
         arm_stats = None if arm_setup is None else new_arm_stats(arm_setup, agent_cfg.clip_actions, unwrapped.num_envs,
                                                                  unwrapped.device)
+        motion_stats = MotionStats(motion_names + ["base_roll", "base_pitch"], unwrapped.step_dt,
+                                   args_cli.measure_steps, unwrapped.num_envs, motion_targets,
+                                   args_cli.motion_cutoff_hz, unwrapped.device)
         for step in range(args_cli.warmup_steps + args_cli.measure_steps):
             actions = policy(obs)
             obs, _, _, _ = env.step(actions)
@@ -995,6 +1029,9 @@ def main():
             counted += 1.0
             if arm_stats is not None:
                 update_arm_stats(arm_stats, arm_setup, actions, robot)
+            base_roll, base_pitch = tilt_angles(robot.data.projected_gravity_b)
+            motion_stats.update(torch.cat((robot.data.joint_pos[:, motion_ids], base_roll.unsqueeze(1),
+                                           base_pitch.unsqueeze(1)), dim=1))
 
         counted = torch.clamp(counted, min=1.0)
         row = {k.split("/", 1)[-1]: v for k, v in metrics.take_log().items() if k.startswith("Gait/")}
@@ -1041,6 +1078,7 @@ def main():
         row["command"] = list(command)
         if arm_stats is not None:
             row["arms"] = {"term": arm_setup["name"], **arm_stats.summary()}
+        row["motion"] = motion_stats.summary(~ever_failed, swing_reference_p2p(swing_params, motion_names, command[0]))
         results[name] = row
         print(
             "CELL %-11s cmd %+.2f/%+.2f/%+.2f got %+.3f/%+.3f/%+.3f | err %.3f/%.3f/%.3f | "
@@ -1057,6 +1095,7 @@ def main():
         )
         if arm_stats is not None:
             print_arm_row(name, row["arms"])
+        print_motion_row(name, row["motion"])
 
     inference.__exit__(None, None, None)
 
