@@ -1000,9 +1000,10 @@ def main():
         target = torch.tensor(command, device=unwrapped.device)
         arm_stats = None if arm_setup is None else new_arm_stats(arm_setup, agent_cfg.clip_actions, unwrapped.num_envs,
                                                                  unwrapped.device)
-        motion_stats = MotionStats(motion_names + ["base_roll", "base_pitch", "base_height"], unwrapped.step_dt,
-                                   args_cli.measure_steps, unwrapped.num_envs, motion_targets,
-                                   args_cli.motion_cutoff_hz, unwrapped.device, {"base_height": "m"})
+        motion_stats = MotionStats(motion_names + ["base_roll", "base_pitch", "base_height", "base_yaw_rate"],
+                                   unwrapped.step_dt, args_cli.measure_steps, unwrapped.num_envs, motion_targets,
+                                   args_cli.motion_cutoff_hz, unwrapped.device,
+                                   {"base_height": "m", "base_yaw_rate": "rad/s"})
         load_stats = LoadStats(motion_names, rated_torque, velocity_limits, motion_groups, unwrapped.num_envs,
                                unwrapped.device)
         start_xy = last_xy = None
@@ -1082,7 +1083,8 @@ def main():
             base_roll, base_pitch = tilt_angles(robot.data.projected_gravity_b)
             root_pos = robot.data.root_pos_w
             motion_stats.update(torch.cat((robot.data.joint_pos[:, motion_ids], base_roll.unsqueeze(1),
-                                           base_pitch.unsqueeze(1), root_pos[:, 2:3]), dim=1))
+                                           base_pitch.unsqueeze(1), root_pos[:, 2:3],
+                                           robot.data.root_ang_vel_b[:, 2:3]), dim=1))
             sent = pre
             if arm_setup is not None:
                 arm_raw = torch.clamp(actions[:, arm_setup["slice"]], -agent_cfg.clip_actions, agent_cfg.clip_actions)

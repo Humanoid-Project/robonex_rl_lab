@@ -87,7 +87,9 @@ def gate_quick(result, limits):
             if m.get("unit", "rad") != "rad":
                 continue
             if standing:
-                check(checks, label + ".p2p_standing", m["p2p"], limits["stop_p2p_max_rad"], "max")
+                arm = "mean_minus_target" in m
+                check(checks, label + ".p2p_standing", m["p2p"],
+                      limits["stop_arm_p2p_max_rad" if arm else "stop_p2p_max_rad"], "max")
             if m.get("p2p_over_reference") is not None:
                 check(checks, label + ".swing_over_reference", m["p2p_over_reference"],
                       limits["swing_over_reference_max"], "max")

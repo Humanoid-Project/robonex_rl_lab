@@ -35,9 +35,11 @@
    "symmetry_index",
    "arms",
    "legs",
-   "cost_of_transport"
+   "cost_of_transport",
+   "swing_over_reference"
   ],
-  "arm_double_gait_amp_max_rad": null
+  "arm_double_gait_amp_max_rad": 0.06,
+  "stop_arm_p2p_max_rad": 0.15
  },
  "mujoco": {
   "err_vx_max": 0.15,
