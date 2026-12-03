@@ -618,6 +618,23 @@ def arm_pose_reference(
     return (amplitude * speed * cycle).unsqueeze(1) * swing.unsqueeze(0)
 
 
+def _arm_pose_offset(env, asset, joint_ids, pose):
+    key = (id(asset), repr(joint_ids), tuple(sorted(pose.items())))
+    cache = getattr(env, "_arm_pose_offset", None)
+    if cache is not None and cache[0] == key:
+        return cache[1]
+    names = _selected(asset.joint_names, joint_ids)
+    unknown = sorted(set(pose) - set(names))
+    if unknown:
+        raise ValueError(f"arm pose tracking: pose joints {unknown} not in {names}")
+    values = [float(pose.get(name, 0.0)) for name in names]
+    if not all(math.isfinite(v) for v in values):
+        raise ValueError(f"arm pose tracking: pose {pose} must be finite")
+    offset = torch.tensor(values, dtype=torch.float32, device=env.device).unsqueeze(0)
+    env._arm_pose_offset = (key, offset)
+    return offset
+
+
 def arm_pose_tracking_l2(
     env: ManagerBasedRLEnv,
     period: float,
@@ -628,12 +645,15 @@ def arm_pose_tracking_l2(
     command_deadband: float = 0.05,
     swing_joints: dict[str, float] = {"left_shoulder_pitch_joint": 1.0, "right_shoulder_pitch_joint": -1.0},
     max_abs: float = 2.0,
+    pose: dict[str, float] | None = None,
     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
     asset: Articulation = env.scene[asset_cfg.name]
     weight, swing = _arm_pose_layout(env, asset, asset_cfg.joint_ids, joint_weights, swing_joints)
     angle = asset.data.joint_pos[:, asset_cfg.joint_ids] - asset.data.default_joint_pos[:, asset_cfg.joint_ids]
     reference = arm_pose_reference(env, period, amplitude, swing, speed_ref, command_name, command_deadband)
+    if pose:
+        reference = reference + _arm_pose_offset(env, asset, asset_cfg.joint_ids, pose)
     error = angle - reference.to(angle.dtype)
     return torch.sum(weight.to(angle.dtype) * _bounded_square(error, max_abs), dim=1)
 
