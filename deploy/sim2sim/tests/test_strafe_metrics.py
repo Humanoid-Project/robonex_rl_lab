@@ -13,7 +13,7 @@ from robot_defs.robot import action_normalization
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "sim2sim/isaac2mujoco.py"
-VER3_POLICY = "2026-12-03_WA4s44E_v3full_w197_2k_schema4_sdk340_iter1999"
+VER3_POLICY = "2026-12-03_WA4s44E_v3full_w197_2k_schema4_sdk350_iter1999"
 
 
 def load(path, name):
