@@ -2,7 +2,7 @@
 
 [![IsaacSim](https://img.shields.io/badge/IsaacSim-5.1.0-silver.svg)](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/index.html)
 [![Isaac Lab](https://img.shields.io/badge/IsaacLab-2.3.2-silver)](https://isaac-sim.github.io/IsaacLab)
-[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-yellow.svg)](https://polyformproject.org/licenses/noncommercial/1.0.0)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 ## Overview
 
@@ -122,5 +122,5 @@ TODO
 
 ## License
 
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright 2026 RoboNex. Files from the Isaac Lab
+Licensed under the [Apache License 2.0](LICENSE). Copyright 2026 RoboNex. Files from the Isaac Lab
 template keep their BSD 3-Clause headers. See [NOTICE](NOTICE).

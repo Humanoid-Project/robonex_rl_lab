@@ -3,7 +3,7 @@
 #
 # Modifications Copyright 2026 RoboNex.
 #
-# SPDX-License-Identifier: BSD-3-Clause AND PolyForm-Noncommercial-1.0.0
+# SPDX-License-Identifier: BSD-3-Clause AND Apache-2.0
 
 """Script to train RL agent with RSL-RL."""
 

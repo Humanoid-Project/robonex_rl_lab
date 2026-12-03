@@ -1,16 +1,17 @@
-RoboNex Walking
+RoboNex RL Lab
 Copyright 2026 RoboNex
 
-Required Notice: Copyright 2026 RoboNex (https://github.com/Humanoid-Project)
-
-This product includes software developed by RoboNex, licensed under the PolyForm Noncommercial License 1.0.0
-(https://polyformproject.org/licenses/noncommercial/1.0.0). The full text is in LICENSE. Commercial use requires a
-separate licence from RoboNex.
+This product includes software developed by RoboNex (https://github.com/Humanoid-Project), licensed under the Apache
+License 2.0. The full text is in LICENSE.
 
 Some files started from the Isaac Lab extension template (https://github.com/isaac-sim/IsaacLab) and keep the header
 "Copyright (c) 2022-2026, The Isaac Lab Project Developers ... SPDX-License-Identifier: BSD-3-Clause".
 - Files whose header says only "SPDX-License-Identifier: BSD-3-Clause" remain under the BSD 3-Clause License of Isaac Lab.
-- Files whose header says "SPDX-License-Identifier: BSD-3-Clause AND PolyForm-Noncommercial-1.0.0" contain the Isaac Lab
-  template portion under BSD 3-Clause and the RoboNex modifications under the PolyForm Noncommercial License 1.0.0.
+- Files whose header says "SPDX-License-Identifier: BSD-3-Clause AND Apache-2.0" contain the Isaac Lab template portion
+  under BSD 3-Clause and the RoboNex modifications under the Apache License 2.0.
 
-The RoboNex name and logo are not licensed under the PolyForm Noncommercial License.
+Since 2026-12-03 this repository is licensed under the Apache License 2.0. Copies of earlier versions that were
+published under the PolyForm Noncommercial License 1.0.0 (or, before that, the Apache License 2.0) keep the licence
+they were published with.
+
+The RoboNex name and logo are not licensed under the Apache License.
