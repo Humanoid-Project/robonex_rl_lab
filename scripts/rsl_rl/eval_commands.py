@@ -36,8 +36,9 @@ parser.add_argument("--gravity_bias_off", action="store_true",
                     help="Zero the projected-gravity tilt bias (offset and OU drift) of the policy observation")
 parser.add_argument("--no_push", action="store_true",
                     help="Disable the push events (push_robot, push_standing) for a like-for-like comparison across runs")
-parser.add_argument("--obs_noise_off", action="store_true",
-                    help="Diagnostic: turn the policy observation noise off (not comparable with the standard evals)")
+parser.add_argument("--obs_noise_off", type=str, nargs="*", default=None, metavar="TERM",
+                    help="Diagnostic: turn the policy observation noise off, for the named terms or for all when "
+                         "none is named (not comparable with the standard evals)")
 parser.add_argument("--obs_delay", type=int, default=0,
                     help="Delay joint_pos_rel and joint_vel_rel in the policy observation by N steps")
 parser.add_argument("--obs_delay_pin", type=int, default=-1,
@@ -742,9 +743,12 @@ def main():
             if getattr(env_cfg.events, name, None) is not None:
                 setattr(env_cfg.events, name, None)
                 pushes_disabled.append(name)
-    if args_cli.obs_noise_off:
-        env_cfg.observations.policy.enable_corruption = False
-        print("[eval] policy observation noise off (diagnostic)")
+    if args_cli.obs_noise_off is not None:
+        if not args_cli.obs_noise_off:
+            env_cfg.observations.policy.enable_corruption = False
+        for name in args_cli.obs_noise_off:
+            getattr(env_cfg.observations.policy, name).noise = None
+        print(f"[eval] policy observation noise off (diagnostic): {args_cli.obs_noise_off or 'all terms'}")
     push_interval = apply_push_interval(env_cfg, args_cli.push_interval)
     actuation_delay = apply_actuation_delay(env_cfg, args_cli.actuation_delay)
     print(f"[eval] actuation delay: {actuation_delay}")
