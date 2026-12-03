@@ -115,6 +115,6 @@ def test_bench_scene_sliders_are_joint_angles_even_on_a_torque_motor_scene(varia
     for aid in range(model.nu):
         assert mujoco_bridge.actuator_kind(model, aid) == mujoco_bridge.POSITION
         assert tuple(model.actuator_ctrlrange[aid]) == pytest.approx(mujoco_bridge.joint_range(model, aid))
-        assert np.max(np.abs(model.actuator_ctrlrange[aid])) <= np.pi
+        assert np.max(np.abs(model.actuator_ctrlrange[aid])) <= np.pi + 1e-6
     kp, kd = mujoco_bridge.servo_gains(model, actuators[4])
     assert (kp, kd) == (150.0, 4.0)

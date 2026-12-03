@@ -135,8 +135,8 @@
       -1.0
     ]
   ],
-  "sdk_version": "3.3.0",
-  "sdk_commit": "99c5f4bd12cdf6247057a1e0df0ce63bf4868599",
+  "sdk_version": "3.4.0",
+  "sdk_commit": "9174030052a0922287298106695a30a7e707902d",
   "motor_ids": [
     1,
     7,
