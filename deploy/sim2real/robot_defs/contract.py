@@ -9,7 +9,7 @@ from pathlib import Path
 import robonex_sdk_py
 from robonex_sdk_py.robot.joints import ALL_MOTORS, JOINT_BY_ID, MOTOR_BY_ID
 from robonex_sdk_py.robstride.specs import MOTOR_SPECS
-from robonex_sdk_py.safety.limits import joint_limit_for
+from robonex_sdk_py.safety.limits import DEFAULT_LIMIT_MARGIN_RAD, joint_limit_for
 
 from .robot import (
     ACTION_POSES,
@@ -32,7 +32,7 @@ UNKNOWN_SDK_COMMIT = "unknown"
 OPTIONAL_FIELDS = ("action_pose",)
 
 
-def unsupported_schema_message(schema_version):
+def unsupported_schema_message(schema_version, supported=SUPPORTED_SCHEMAS):
     if schema_version == 3:
         return (
             "policy manifest schema 3 is no longer supported: it carries the retired training-source hash. "
@@ -40,7 +40,7 @@ def unsupported_schema_message(schema_version):
             "which records sdk_version, sdk_commit, motor_ids, kp and kd instead"
         )
     return (f"unsupported policy manifest schema: {schema_version} "
-            f"(deploy reads schema {', '.join(str(v) for v in SUPPORTED_SCHEMAS)})")
+            f"(this reader reads schema {', '.join(str(v) for v in supported)})")
 
 
 def sdk_major_minor(version):
@@ -168,7 +168,7 @@ class PolicyContract:
     def from_dict(cls, data):
         schema_version = int(data.get("schema_version", 0))
         if schema_version != 4:
-            raise ValueError(unsupported_schema_message(schema_version))
+            raise ValueError(unsupported_schema_message(schema_version, (4,)))
         known = {field.name for field in fields(cls)}
         unknown = sorted(set(data) - known)
         if unknown:
@@ -216,7 +216,7 @@ class PolicyContract:
 
     def validate(self):
         if self.schema_version != 4:
-            raise ValueError(unsupported_schema_message(self.schema_version))
+            raise ValueError(unsupported_schema_message(self.schema_version, (4,)))
         numbers = (
             *self.action_offsets,
             *self.action_scales,
@@ -607,7 +607,7 @@ class PolicyContractV5:
     def from_dict(cls, data):
         schema_version = int(data.get("schema_version", 0))
         if schema_version != 5:
-            raise ValueError(unsupported_schema_message(schema_version))
+            raise ValueError(unsupported_schema_message(schema_version, (5,)))
         _exact_fields(data, SCHEMA5_REQUIRED, "policy manifest")
         if not isinstance(data["action_terms"], list) or not data["action_terms"]:
             raise ValueError("action_terms must be a non-empty list")
@@ -706,11 +706,12 @@ class PolicyContractV5:
             ):
                 if not lower < upper:
                     raise ValueError(f"{where}: target clip lower bound must be smaller than upper bound for {name}")
-                sdk_lower, sdk_upper = joint_limit_for(motor_id, margin=0.0, robot=self.robot_model)
+                margin = DEFAULT_ACTION_MARGIN_RAD if motor_id in JOINT_BY_ID else DEFAULT_LIMIT_MARGIN_RAD
+                sdk_lower, sdk_upper = joint_limit_for(motor_id, margin=margin, robot=self.robot_model)
                 if lower < sdk_lower - ACTION_CONTRACT_TOLERANCE_RAD or upper > sdk_upper + ACTION_CONTRACT_TOLERANCE_RAD:
                     raise ValueError(
                         f"{where}: target clip of {name} ({lower}, {upper}) leaves the robonex-sdk-python joint "
-                        f"limit ({sdk_lower}, {sdk_upper}) of motor {motor_id}"
+                        f"limit less {margin} rad ({sdk_lower}, {sdk_upper}) of motor {motor_id}"
                     )
                 for label, value in (("default_joint_pos", default), ("offset", offset)):
                     if not lower <= value <= upper:

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 import robonex_sdk_py
 from robonex_sdk_py.robot.joints import ALL_MOTORS
+from robonex_sdk_py.safety.limits import DEFAULT_LIMIT_MARGIN_RAD, joint_limit_for
 
 from manifest_v4 import fixture as fixture_v4
 from robot_defs import contract as contract_module
@@ -157,6 +158,27 @@ def test_arm_clip_outside_the_sdk_limit_is_refused():
     data = fixture()
     term(data, "arm_pos")["clips"][1][1] += 0.1
     refused(data, "leaves the robonex-sdk-python joint limit")
+
+
+@pytest.mark.parametrize("bound", [0, 1])
+def test_arm_clip_inside_the_sdk_limit_but_within_its_margin_is_refused(bound):
+    data = fixture()
+    arm = term(data, "arm_pos")
+    motor_id = arm["motor_ids"][3]
+    arm["clips"][3][bound] = joint_limit_for(motor_id, margin=DEFAULT_LIMIT_MARGIN_RAD / 2)[bound]
+    refused(data, "leaves the robonex-sdk-python joint limit less 0.05 rad")
+
+
+def test_arm_clip_at_the_sdk_limit_less_its_margin_passes():
+    data = fixture()
+    arm = term(data, "arm_pos")
+    arm["clips"][3] = list(joint_limit_for(arm["motor_ids"][3], margin=DEFAULT_LIMIT_MARGIN_RAD))
+    PolicyContractV5.from_dict(data)
+
+
+def test_schema_5_message_from_the_schema_4_reader_names_only_schema_4():
+    with pytest.raises(ValueError, match=r"schema: 5 \(this reader reads schema 4\)"):
+        PolicyContract.from_dict(fixture())
 
 
 @pytest.mark.parametrize("field", ["default_joint_pos", "offsets"])
