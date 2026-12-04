@@ -18,6 +18,7 @@ from .robot import (
     POLICY_SLEW_MAX_SPEED,
     action_normalization,
     action_pose,
+    arm_action_normalization,
     control_gains,
     robot_model,
 )
@@ -304,6 +305,13 @@ class PolicyContract:
                 )
         self.validate_sdk()
 
+    @property
+    def joint_defaults(self):
+        return self.action_offsets
+
+    def term_slices(self):
+        return {"joint_pos": slice(0, len(self.joint_order))}
+
     def validate_sdk(self):
         check_sdk_fields(self.sdk_version, self.sdk_commit)
         for name, values in (("motor_ids", self.motor_ids), ("kp", self.kp), ("kd", self.kd)):
@@ -484,6 +492,16 @@ def _floats(values, where):
     return out
 
 
+def _int(value, where):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{where} must be an integer, got {value!r}")
+    return value
+
+
+def _ints(values, where):
+    return tuple(_int(value, where) for value in values)
+
+
 def _is_hex(value, length):
     return len(value) == length and all(character in "0123456789abcdef" for character in value)
 
@@ -516,7 +534,7 @@ class ActionTerm:
         return cls(
             name=str(data["name"]),
             joint_order=tuple(str(name) for name in data["joint_order"]),
-            motor_ids=tuple(int(value) for value in data["motor_ids"]),
+            motor_ids=_ints(data["motor_ids"], where + ".motor_ids"),
             default_joint_pos=_floats(data["default_joint_pos"], where + ".default_joint_pos"),
             offsets=_floats(data["offsets"], where + ".offsets"),
             scales=_floats(data["scales"], where + ".scales"),
@@ -562,7 +580,7 @@ class HeldJoints:
         _exact_fields(data, HELD_JOINT_FIELDS, "held_joints")
         return cls(
             joint_order=tuple(str(name) for name in data["joint_order"]),
-            motor_ids=tuple(int(value) for value in data["motor_ids"]),
+            motor_ids=_ints(data["motor_ids"], "held_joints.motor_ids"),
             targets=_floats(data["targets"], "held_joints.targets"),
             kp=_floats(data["kp"], "held_joints.kp"),
             kd=_floats(data["kd"], "held_joints.kd"),
@@ -626,9 +644,9 @@ class PolicyContractV5:
             sdk_commit=str(data["sdk_commit"]),
             policy_hz=float(data["policy_hz"]),
             observation_terms=tuple(str(term) for term in data["observation_terms"]),
-            observation_size=int(data["observation_size"]),
+            observation_size=_int(data["observation_size"], "observation_size"),
             action_terms=tuple(ActionTerm.from_dict(term, index) for index, term in enumerate(data["action_terms"])),
-            action_size=int(data["action_size"]),
+            action_size=_int(data["action_size"], "action_size"),
             held_joints=HeldJoints.from_dict(data["held_joints"]),
             runner_action_clip=float(data["runner_action_clip"]),
             foot_roll_limit=float(data["foot_roll_limit"]),
@@ -642,6 +660,49 @@ class PolicyContractV5:
     def load(cls, path):
         with Path(path).open("r", encoding="utf-8") as stream:
             return cls.from_dict(json.load(stream))
+
+    def _flat(self, field_name):
+        return tuple(value for term in self.action_terms for value in getattr(term, field_name))
+
+    @property
+    def joint_order(self):
+        return self._flat("joint_order")
+
+    @property
+    def motor_ids(self):
+        return self._flat("motor_ids")
+
+    @property
+    def joint_defaults(self):
+        return self._flat("default_joint_pos")
+
+    @property
+    def action_offsets(self):
+        return self._flat("offsets")
+
+    @property
+    def action_scales(self):
+        return self._flat("scales")
+
+    @property
+    def target_clips(self):
+        return self._flat("clips")
+
+    @property
+    def kp(self):
+        return self._flat("kp")
+
+    @property
+    def kd(self):
+        return self._flat("kd")
+
+    def term_slices(self):
+        slices = {}
+        start = 0
+        for term in self.action_terms:
+            slices[term.name] = slice(start, start + term.size)
+            start += term.size
+        return slices
 
     def term(self, name):
         for term in self.action_terms:
@@ -728,6 +789,8 @@ class PolicyContractV5:
             check_gains(self.robot_model, term.joint_order, term.motor_ids, term.kp, term.kd)
             if term.foot_roll:
                 self._validate_leg_term(model, term)
+            else:
+                self._validate_arm_term(term)
 
     def _validate_leg_term(self, model, term):
         if tuple(term.joint_order) != tuple(model.policy_joint_order):
@@ -757,6 +820,23 @@ class PolicyContractV5:
                     f"robot_defs={expected}. Retrain and export a new manifest."
                 )
 
+    def _validate_arm_term(self, term):
+        defaults, scales, clips = arm_action_normalization(self.robot_model)
+        outside = [name for name in term.joint_order if name not in defaults]
+        if outside:
+            raise ValueError(
+                f"action term {term.name}: {outside} are not arm joints; only the leg term (foot_roll) and arm "
+                f"joints {sorted(defaults)} may be policy actions, the neck stays in held_joints"
+            )
+        for index, name in enumerate(term.joint_order):
+            expected = (defaults[name], scales[name], clips[name][0], clips[name][1])
+            actual = (term.default_joint_pos[index], term.scales[index], term.clips[index][0], term.clips[index][1])
+            if any(abs(a - b) > ACTION_CONTRACT_TOLERANCE_RAD for a, b in zip(actual, expected)):
+                raise ValueError(
+                    f"action contract mismatch for {name}: manifest default/scale/clip={actual}, "
+                    f"robot_defs={expected}. Retrain and export a new manifest."
+                )
+
     def _validate_held(self, model):
         held = self.held_joints
         for field_name in ("motor_ids", "targets", "kp", "kd"):
@@ -769,6 +849,11 @@ class PolicyContractV5:
             return
         self._check_motor_ids("held_joints", held.joint_order, held.motor_ids)
         for name, motor_id, target in zip(held.joint_order, held.motor_ids, held.targets):
+            if name not in model.hold_joint_pos or abs(target - model.hold_joint_pos[name]) > ACTION_CONTRACT_TOLERANCE_RAD:
+                raise ValueError(
+                    f"held_joints: target of {name} ({target}) differs from the robot_defs hold pose "
+                    f"({model.hold_joint_pos.get(name)})"
+                )
             lower, upper = joint_limit_for(motor_id, margin=DEFAULT_ACTION_MARGIN_RAD, robot=self.robot_model)
             if not lower <= target <= upper:
                 raise ValueError(f"held_joints: target of {name} ({target}) is outside ({lower}, {upper}), the "

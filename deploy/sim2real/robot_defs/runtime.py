@@ -20,21 +20,58 @@ OBSERVATION_FRAME_SIZE = sum(size for _, size in OBSERVATION_TERM_SIZES)
 OBSERVATION_HISTORY_LENGTH = 5
 OBSERVATION_SIZE = OBSERVATION_FRAME_SIZE * OBSERVATION_HISTORY_LENGTH
 ACTION_SIZE = 12
+JOINT_OBSERVATION_SOURCES = {
+    "joint_pos_rel": ("joint_pos", "joint_pos"),
+    "joint_vel_rel": ("joint_vel", "joint_pos"),
+    "arm_joint_pos_rel": ("joint_pos", "arm_pos"),
+    "arm_joint_vel_rel": ("joint_vel", "arm_pos"),
+}
+FIXED_OBSERVATION_SOURCES = {
+    "imu_ang_vel": "ang_vel",
+    "projected_gravity": "gravity",
+    "velocity_commands": "command",
+    "gait_phase": "gait_phase",
+    "last_action": "last_action",
+}
+LEGACY_SOURCES = tuple(
+    (JOINT_OBSERVATION_SOURCES[name][0] if name in JOINT_OBSERVATION_SOURCES else FIXED_OBSERVATION_SOURCES[name], None)
+    for name, _ in OBSERVATION_TERM_SIZES
+)
+
+
+def observation_sources(term_sizes, term_slices):
+    sources = []
+    for name, size in term_sizes:
+        if name in JOINT_OBSERVATION_SOURCES:
+            key, term_name = JOINT_OBSERVATION_SOURCES[name]
+            if term_name not in term_slices:
+                raise ValueError(f"observation term {name} reads action term {term_name}, which the manifest lacks")
+            part = term_slices[term_name]
+            if part.stop - part.start != size:
+                raise ValueError(f"observation term {name} has size {size}, action term {term_name} has "
+                                 f"{part.stop - part.start} joints")
+            sources.append((key, part))
+        elif name in FIXED_OBSERVATION_SOURCES:
+            sources.append((FIXED_OBSERVATION_SOURCES[name], None))
+        else:
+            raise ValueError(f"observation term {name} is not known to deploy")
+    return tuple(sources)
 
 
 def assemble_observation_frame(
-    joint_pos, joint_vel, ang_vel, gravity, command, gait_phase, last_action, frame_size=None
+    joint_pos, joint_vel, ang_vel, gravity, command, gait_phase, last_action, frame_size=None, sources=LEGACY_SOURCES
 ):
+    values = {
+        "joint_pos": np.asarray(joint_pos, dtype=np.float32).reshape(-1),
+        "joint_vel": np.asarray(joint_vel, dtype=np.float32).reshape(-1),
+        "ang_vel": np.asarray(ang_vel, dtype=np.float32).reshape(-1),
+        "gravity": np.asarray(gravity, dtype=np.float32).reshape(-1),
+        "command": np.asarray(command, dtype=np.float32).reshape(-1),
+        "gait_phase": np.asarray(gait_phase, dtype=np.float32).reshape(-1),
+        "last_action": np.asarray(last_action, dtype=np.float32).reshape(-1),
+    }
     frame = np.concatenate(
-        (
-            np.asarray(joint_pos, dtype=np.float32).reshape(-1),
-            np.asarray(joint_vel, dtype=np.float32).reshape(-1),
-            np.asarray(ang_vel, dtype=np.float32).reshape(-1),
-            np.asarray(gravity, dtype=np.float32).reshape(-1),
-            np.asarray(command, dtype=np.float32).reshape(-1),
-            np.asarray(gait_phase, dtype=np.float32).reshape(-1),
-            np.asarray(last_action, dtype=np.float32).reshape(-1),
-        )
+        [values[key] if part is None else values[key][part] for key, part in sources]
     ).astype(np.float32)
     expected = OBSERVATION_FRAME_SIZE if frame_size is None else int(frame_size)
     if frame.shape != (expected,):
@@ -53,10 +90,11 @@ class ObservationHistory:
     policy a silently scrambled vector.
     """
 
-    def __init__(self, term_sizes=OBSERVATION_TERM_SIZES, history_length=OBSERVATION_HISTORY_LENGTH):
+    def __init__(self, term_sizes=OBSERVATION_TERM_SIZES, history_length=OBSERVATION_HISTORY_LENGTH, sources=None):
         if history_length < 1:
             raise ValueError(f"history_length must be at least 1, got {history_length}")
         self.term_sizes = tuple((str(name), int(size)) for name, size in term_sizes)
+        self.sources = LEGACY_SOURCES if sources is None else tuple(sources)
         self.history_length = int(history_length)
         self.frame_size = sum(size for _, size in self.term_sizes)
         self.expected_size = self.frame_size * self.history_length
@@ -69,7 +107,7 @@ class ObservationHistory:
         Each entry of ``observation_terms`` is ``name:size`` or ``name:sizexhistory``.
         """
         term_sizes, history_length = parse_observation_terms(contract.observation_terms)
-        layout = cls(term_sizes, history_length)
+        layout = cls(term_sizes, history_length, observation_sources(term_sizes, contract.term_slices()))
         if layout.expected_size != int(contract.observation_size):
             raise ValueError(
                 f"observation_terms sum to {layout.expected_size} but the manifest "
@@ -140,7 +178,7 @@ def assemble_observation(
         history = ObservationHistory()
     frame = assemble_observation_frame(
         joint_pos, joint_vel, ang_vel, gravity, command, gait_phase, last_action,
-        frame_size=history.frame_size,
+        frame_size=history.frame_size, sources=history.sources,
     )
     return history.append(frame).observation()
 

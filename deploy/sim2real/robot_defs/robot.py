@@ -36,6 +36,7 @@ from robonex_sdk_py.robot.joints import (
 )
 from robonex_sdk_py.robstride.specs import ARMATURE, PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
 from robonex_sdk_py.safety.foot_roll import FOOT_ROLL_ITERATIONS, clip_foot_roll, foot_roll
+from robonex_sdk_py.safety.limits import DEFAULT_LIMIT_MARGIN_RAD, joint_limit_for
 from robonex_sdk_py.ver3.robot import FOOT_ROLL_COEFFS, FOOT_ROLL_LIMIT_DEG, FOOT_ROLL_PAIR_IDS, STOP_LIMITS_DEG
 from robonex_sdk_py.ver3.robot import MOTOR_IDS
 
@@ -46,6 +47,9 @@ RUNNER_ACTION_CLIP = 14.0
 MAX_ACTION_SCALE_RAD = 0.25
 POLICY_SLEW_MAX_SPEED = 6.0
 POLICY_SLEW_MAX_ACCEL = 120.0
+ARM_ACTION_SCALE_RAD = 0.25
+ARM_ACTION_MARGIN_RAD = DEFAULT_LIMIT_MARGIN_RAD
+ARM_MOTOR_IDS = tuple(joint.motor_id for joint in AUXILIARY_JOINTS if not joint.hardware_name.startswith("neck_"))
 ACTION_REACH_SIGMA = 3.0
 
 JOINT_CONTROL_GAINS = {
@@ -239,6 +243,23 @@ def action_limit_reach(margin=DEFAULT_ACTION_MARGIN_RAD, model="ver3"):
     }
 
 
+def arm_action_normalization(model="ver3"):
+    profile = robot_model(model)
+    defaults = {}
+    scales = {}
+    clips = {}
+    for motor_id in ARM_MOTOR_IDS:
+        name = profile.names_by_id[motor_id]
+        lower, upper = joint_limit_for(motor_id, margin=ARM_ACTION_MARGIN_RAD, robot=profile.name)
+        default = profile.hold_joint_pos[name]
+        if not lower <= default <= upper:
+            raise ValueError(f"arm default pose for {name} is outside its clipped range: {default}")
+        defaults[name] = default
+        scales[name] = ARM_ACTION_SCALE_RAD
+        clips[name] = (lower, upper)
+    return defaults, scales, clips
+
+
 def _joint_role(hardware_name):
     return hardware_name.removeprefix("left_").removeprefix("right_")
 
@@ -345,6 +366,9 @@ if set(JOINT_BY_ID) != set(VER3.joint_limits_by_id()):
 
 __all__ = [
     "ARMATURE",
+    "ARM_ACTION_MARGIN_RAD",
+    "ARM_ACTION_SCALE_RAD",
+    "ARM_MOTOR_IDS",
     "ACTION_POSES",
     "ACTION_REACH_SIGMA",
     "ACTION_SCALE_RAD",
@@ -373,6 +397,7 @@ __all__ = [
     "action_limit_reach",
     "action_normalization",
     "action_pose",
+    "arm_action_normalization",
     "actuator_parameters",
     "clip_foot_roll",
     "control_gains",

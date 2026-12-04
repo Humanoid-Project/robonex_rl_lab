@@ -189,11 +189,61 @@ def test_arm_reference_outside_its_clip_is_refused(field):
     refused(data, "is outside its target clip")
 
 
-def test_arm_default_may_differ_from_zero():
+def test_arm_default_must_equal_the_robot_defs_default():
     data = fixture()
     arm = term(data, "arm_pos")
     arm["default_joint_pos"][0] = arm["offsets"][0] = 0.3
-    assert PolicyContractV5.from_dict(data).term("arm_pos").default_joint_pos[0] == 0.3
+    refused(data, "action contract mismatch for left_shoulder_pitch_joint")
+
+
+def test_arm_offset_may_be_a_pose_inside_the_clip():
+    data = fixture()
+    arm = term(data, "arm_pos")
+    arm["offsets"][3] = -1.396263
+    contract = PolicyContractV5.from_dict(data)
+    assert contract.term("arm_pos").offsets[3] == -1.396263
+    assert contract.term("arm_pos").default_joint_pos[3] == 0.0
+
+
+@pytest.mark.parametrize("scale", [100.0, 1.0e-9, 0.3])
+def test_arm_scale_other_than_robot_defs_is_refused(scale):
+    data = fixture()
+    term(data, "arm_pos")["scales"][2] = scale
+    refused(data, "action contract mismatch for left_shoulder_yaw_joint")
+
+
+def test_neck_as_a_policy_action_is_refused():
+    data = fixture()
+    arm = term(data, "arm_pos")
+    held = data["held_joints"]
+    for key in ("joint_order", "motor_ids", "kp", "kd"):
+        arm[key].append(held[key].pop(0))
+    held["targets"].pop(0)
+    arm["default_joint_pos"].append(0.0)
+    arm["offsets"].append(0.0)
+    arm["scales"].append(0.25)
+    arm["clips"].append([-1.5, 1.5])
+    data["action_size"] += 1
+    refused(data, "are not arm joints")
+
+
+def test_held_target_other_than_the_hold_pose_is_refused():
+    data = fixture()
+    data["held_joints"]["targets"][0] = 0.1
+    refused(data, "differs from the robot_defs hold pose")
+
+
+@pytest.mark.parametrize("field", ["observation_size", "action_size"])
+def test_fractional_size_is_refused(field):
+    data = fixture()
+    data[field] = data[field] + 0.9
+    refused(data, f"{field} must be an integer")
+
+
+def test_fractional_motor_id_is_refused():
+    data = fixture()
+    data["held_joints"]["motor_ids"][0] = 26.7
+    refused(data, "held_joints.motor_ids must be an integer")
 
 
 def test_held_target_outside_the_sdk_limit_is_refused():
@@ -250,7 +300,7 @@ def test_foot_roll_on_two_terms_is_refused():
 def test_foot_roll_on_no_term_is_refused():
     data = fixture()
     term(data, "joint_pos")["foot_roll"] = False
-    refused(data, "exactly one action term must carry foot_roll")
+    refused(data, "are not arm joints")
 
 
 def test_repeated_term_names_are_refused():
