@@ -111,8 +111,7 @@ class PolicyAdapter:
         )
         self.qpos_addresses = model.jnt_qposadr[self.joint_ids].astype(np.int32)
         self.dof_addresses = model.jnt_dofadr[self.joint_ids].astype(np.int32)
-        self.default_positions = np.asarray(contract.action_offsets, dtype=np.float64)
-        self.observation_defaults = np.asarray(contract.joint_defaults, dtype=np.float64)
+        self.default_positions = np.asarray(contract.joint_defaults, dtype=np.float64)
         actuator_ids = []
         for name, joint_id in zip(self.joint_names, self.joint_ids):
             matches = np.flatnonzero(model.actuator_trnid[:, 0] == joint_id)
@@ -171,7 +170,7 @@ class PolicyAdapter:
         self.root_qpos_address = int(model.jnt_qposadr[self.root_joint_id])
         self.home_keyframe_id = required_id(model, mujoco.mjtObj.mjOBJ_KEY, "home")
         home_positions = model.key_qpos[self.home_keyframe_id, self.qpos_addresses]
-        if not np.allclose(home_positions, self.observation_defaults, rtol=0.0, atol=1.0e-8):
+        if not np.allclose(home_positions, self.default_positions, rtol=0.0, atol=1.0e-8):
             raise RuntimeError("MuJoCo home keyframe does not match the policy default joint positions")
         self.floor_geom_id = required_id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
         if self.profile.name not in FOOT_BODIES:
@@ -208,7 +207,7 @@ class PolicyAdapter:
         return gait_phase_at(self.gait_step, step_dt=1.0 / self.contract.policy_hz, command=self.velocity_command)
 
     def observation(self, data):
-        joint_positions = data.qpos[self.qpos_addresses] - self.observation_defaults
+        joint_positions = data.qpos[self.qpos_addresses] - self.default_positions
         joint_velocities = data.qvel[self.dof_addresses]
         mujoco.mj_objectVelocity(
             self.model,

@@ -73,7 +73,7 @@ from robonex_sdk_py.robstride.protocol import (
 )
 from robot_defs.contract import load_contract, python_source_sha256
 from robot_defs.paths import DESCRIPTION_REPO_NAMES, resolve_repo
-from robot_defs.robot import CONTROL_GAINS_BY_ID, POLICY_SLEW_MAX_ACCEL, POLICY_SLEW_MAX_SPEED, robot_model
+from robot_defs.robot import ARM_MOTOR_IDS, CONTROL_GAINS_BY_ID, POLICY_SLEW_MAX_ACCEL, POLICY_SLEW_MAX_SPEED, robot_model
 from robot_defs.runtime import (
     ActionPipeline,
     ObservationHistory,
@@ -195,6 +195,7 @@ class Settings:
     approach_max_speed: float = 0.30
     approach_max_accel: float = 0.60
     approach_tolerance_deg: float = 1.0
+    arm_approach_tolerance_deg: float = 2.0
     approach_settle_timeout: float = 5.0
     hold_start_window_deg: float = 10.0
     enable_max_deviation_deg: float = 5.0
@@ -1082,7 +1083,8 @@ class TargetCommander:
             for motor_id, target in targets.items()
         ) and all(
             self.motors[motor_id].last_position is not None
-            and abs(wrap_to_pi(self.motors[motor_id].last_position) - target) <= tolerance
+            and abs(wrap_to_pi(self.motors[motor_id].last_position) - target)
+            <= (tolerance[motor_id] if isinstance(tolerance, dict) else tolerance)
             for motor_id, target in targets.items()
         )
 
@@ -1590,7 +1592,11 @@ def run_read(policy_path, contract, args):
 def approach_pose(commander, joints, targets, motors, limits, settings, label, faults, recorder=None,
                   roll_pairs=(), roll=None, *, command_limits):
     print(f"\nSpeed-limited move to the {label} pose ({settings.approach_max_speed:.2f} rad/s cap).")
-    tolerance = settings.approach_tolerance_deg * DEG
+    tolerance = {
+        motor_id: (settings.arm_approach_tolerance_deg if motor_id in ARM_MOTOR_IDS else settings.approach_tolerance_deg)
+        * DEG
+        for motor_id in targets
+    }
     period = 1.0 / 100.0
     next_tick = time.monotonic()
     last_tick = next_tick
@@ -1637,7 +1643,8 @@ def approach_pose(commander, joints, targets, motors, limits, settings, label, f
                 print("    " + faults.history_line())
 
         if commander.at_rest(targets, tolerance):
-            print(f"{label.capitalize()} pose reached (within {settings.approach_tolerance_deg:g} deg).")
+            print(f"{label.capitalize()} pose reached (within {settings.approach_tolerance_deg:g} deg, "
+                  f"arms {settings.arm_approach_tolerance_deg:g} deg).")
             return
         commanded = all(abs(commander.velocities[motor_id]) <= 1.0e-12 for motor_id in targets)
         if commanded:
@@ -1648,7 +1655,7 @@ def approach_pose(commander, joints, targets, motors, limits, settings, label, f
                     f"ID {motor_id} {math.degrees(wrap_to_pi(motors[motor_id].last_position) - target):+.2f} deg off"
                     for motor_id, target in sorted(targets.items())
                     if motors[motor_id].last_position is not None
-                    and abs(wrap_to_pi(motors[motor_id].last_position) - target) > tolerance
+                    and abs(wrap_to_pi(motors[motor_id].last_position) - target) > tolerance[motor_id]
                 ]
                 raise RuntimeError(
                     f"Failed to reach the {label} pose within "

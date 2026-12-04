@@ -300,7 +300,7 @@ def test_foot_roll_on_two_terms_is_refused():
 def test_foot_roll_on_no_term_is_refused():
     data = fixture()
     term(data, "joint_pos")["foot_roll"] = False
-    refused(data, "are not arm joints")
+    refused(data, "must be action_terms")
 
 
 def test_repeated_term_names_are_refused():
@@ -365,3 +365,18 @@ def test_fixture_is_not_mutated_by_the_reader():
     before = copy.deepcopy(data)
     PolicyContractV5.from_dict(data)
     assert data == before
+
+
+def test_arm_term_before_the_leg_term_is_refused():
+    data = fixture()
+    data["action_terms"].reverse()
+    refused(data, "must be action_terms\\[0\\]")
+
+
+def test_arm_joint_order_permutation_is_refused():
+    data = fixture()
+    arm = term(data, "arm_pos")
+    order = list(range(5, 10)) + list(range(5))
+    for key in ("joint_order", "motor_ids", "default_joint_pos", "offsets", "scales", "clips", "kp", "kd"):
+        arm[key] = [arm[key][index] for index in order]
+    refused(data, "joint_order must be the arm motor order")

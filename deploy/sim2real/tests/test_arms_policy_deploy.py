@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -115,3 +116,35 @@ def test_arms_approach_to_the_hang_pose_before_policy_control(arms_module, monke
     for motor_id in ARM_IDS:
         short = names[motor_id].replace("_joint", "")
         assert float(last_default[f"{short}.commanded"]) == pytest.approx(HANG_POSE.get(names[motor_id], 0.0), abs=1e-4)
+
+
+@pytest.mark.parametrize("terms", [
+    ["joint_pos_rel:12x5", "joint_vel_rel:12x5", "imu_ang_vel:4x5", "projected_gravity:2x5",
+     "velocity_commands:3x5", "gait_phase:2x5", "last_action:12x5"],
+    ["joint_pos_rel:12x5", "joint_vel_rel:12x5", "imu_ang_vel:3x5", "projected_gravity:3x5",
+     "velocity_commands:3x5", "gait_phase:3x5", "last_action:11x5"],
+    ["joint_pos_rel:12x5", "joint_vel_rel:12x5", "imu_ang_vel:3x5", "imu_ang_vel:3x5",
+     "velocity_commands:3x5", "gait_phase:2x5", "last_action:12x5"],
+])
+def test_schema_4_observation_term_sizes_are_pinned(terms):
+    from robot_defs.runtime import ObservationHistory
+    from test_policy_to_real_timing import make_contract
+
+    contract = make_contract()
+    bad = SimpleNamespace(observation_terms=terms, observation_size=235, term_slices=contract.term_slices)
+    with pytest.raises(ValueError):
+        ObservationHistory.from_contract(bad)
+
+
+def test_arm_approach_tolerance_is_wider_than_the_legs(arms_module):
+    settings = arms_module.SETTINGS
+    assert settings.arm_approach_tolerance_deg > settings.approach_tolerance_deg
+    motors = {1: SimpleNamespace(last_position=0.0 + math.radians(1.5)),
+              17: SimpleNamespace(last_position=-0.174533 + math.radians(1.5))}
+    commander = arms_module.TargetCommander.__new__(arms_module.TargetCommander)
+    commander.motors = motors
+    commander.commands = {1: 0.0, 17: -0.174533}
+    commander.velocities = {1: 0.0, 17: 0.0}
+    tolerance = {1: math.radians(settings.approach_tolerance_deg), 17: math.radians(settings.arm_approach_tolerance_deg)}
+    assert not commander.at_rest({1: 0.0, 17: -0.174533}, tolerance)
+    assert commander.at_rest({17: -0.174533}, tolerance)

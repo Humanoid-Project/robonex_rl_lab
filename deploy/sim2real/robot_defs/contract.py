@@ -740,6 +740,11 @@ class PolicyContractV5:
         names = [term.name for term in self.action_terms]
         if len(set(names)) != len(names):
             raise ValueError(f"action term names repeat: {names}")
+        if not self.action_terms[0].foot_roll:
+            raise ValueError(
+                f"action term {self.action_terms[0].name} comes first, but the leg (foot_roll) term must be "
+                "action_terms[0]: the policy's first outputs drive the legs"
+            )
         if self.action_size != sum(term.size for term in self.action_terms):
             raise ValueError(
                 f"action_size {self.action_size} differs from the action terms' total "
@@ -827,6 +832,11 @@ class PolicyContractV5:
             raise ValueError(
                 f"action term {term.name}: {outside} are not arm joints; only the leg term (foot_roll) and arm "
                 f"joints {sorted(defaults)} may be policy actions, the neck stays in held_joints"
+            )
+        if tuple(term.joint_order) != tuple(defaults):
+            raise ValueError(
+                f"action term {term.name}: joint_order must be the arm motor order {list(defaults)} "
+                "(left 16-20, right 21-25, as trained); a permuted order swaps arms at deploy time without any error"
             )
         for index, name in enumerate(term.joint_order):
             expected = (defaults[name], scales[name], clips[name][0], clips[name][1])

@@ -39,9 +39,25 @@ LEGACY_SOURCES = tuple(
 )
 
 
+FIXED_OBSERVATION_SIZES = {
+    "imu_ang_vel": 3,
+    "projected_gravity": 3,
+    "velocity_commands": 3,
+    "gait_phase": 2,
+}
+
+
 def observation_sources(term_sizes, term_slices):
+    names = [name for name, _ in term_sizes]
+    if len(set(names)) != len(names):
+        raise ValueError(f"observation_terms repeat a term: {names}")
+    action_size = sum(part.stop - part.start for part in term_slices.values())
     sources = []
     for name, size in term_sizes:
+        if name in FIXED_OBSERVATION_SIZES and size != FIXED_OBSERVATION_SIZES[name]:
+            raise ValueError(f"observation term {name} has size {size}, deploy expects {FIXED_OBSERVATION_SIZES[name]}")
+        if name == "last_action" and size != action_size:
+            raise ValueError(f"observation term last_action has size {size}, the action terms have {action_size}")
         if name in JOINT_OBSERVATION_SOURCES:
             key, term_name = JOINT_OBSERVATION_SOURCES[name]
             if term_name not in term_slices:

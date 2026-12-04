@@ -153,7 +153,7 @@ Runs a Ver.3 policy on the 12 leg motors (plus the 10 arm motors `16`–`25` for
 | - | `--gravity-bc` | Off | Policy gravity = AHRS projected gravity rotated by a slow bias correction (40-tick window, 1 s low-pass, ≤ 8° per axis); refused for a policy without `projected_gravity` or not at 50 Hz |
 | - | `--telemetry` | Off | Per-step CSV plus `_arrays.npz` and, live only, `_phases.csv` and `_meta.json`; no path = timestamped file under `results/isaac2real`; an existing file is never overwritten |
 | - | `--log` | Off | Save terminal output; no path = timestamped file under `results/isaac2real` |
-| - | `--gain-scale` | `1.0` | Fraction of the trained per-joint gains |
+| - | `--gain-scale` | `1.0` | Fraction of the trained per-joint gains on the 12 leg motors (arm and neck motors keep their trained gains) |
 | - | `--ankle-gain-scale` | `1.0` | Extra factor 1–2 on the four ankle motors' kp and kd (diagnostic; trained at 1.0) |
 | - | `--max-tilt-deg` | `40` | Trunk tilt stop |
 | - | `--approach-tolerance-deg` | `1.0` | Default-pose tolerance before policy control |
