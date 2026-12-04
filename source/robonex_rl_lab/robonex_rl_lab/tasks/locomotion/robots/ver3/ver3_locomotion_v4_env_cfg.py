@@ -14,7 +14,7 @@ from .ver3_locomotion_v3_env_cfg import HANG_POSE_DEG, add_hang_pose
 
 TUCK_POSE_DEG = {**HANG_POSE_DEG, "left_shoulder_roll_joint": -7.0, "right_shoulder_roll_joint": 7.0}
 TUCK_POSE = {name: round(math.radians(deg), 6) for name, deg in TUCK_POSE_DEG.items()}
-TUCK_SWING_AMPLITUDE = 0.15
+TUCK_SWING_AMPLITUDE = 0.0
 
 
 @configclass
