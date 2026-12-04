@@ -2945,7 +2945,11 @@ def main(argv=None):
     if args.approach_tolerance_deg is not None:
         if not 0.0 < args.approach_tolerance_deg <= 10.0:
             raise SystemExit("--approach-tolerance-deg must be between 0 and 10 degrees")
-        SETTINGS = replace(SETTINGS, approach_tolerance_deg=args.approach_tolerance_deg)
+        SETTINGS = replace(
+            SETTINGS,
+            approach_tolerance_deg=args.approach_tolerance_deg,
+            arm_approach_tolerance_deg=max(SETTINGS.arm_approach_tolerance_deg, args.approach_tolerance_deg),
+        )
         print(
             f"Approach tolerance widened to {args.approach_tolerance_deg:g} deg "
             f"(default {Settings().approach_tolerance_deg:g})"

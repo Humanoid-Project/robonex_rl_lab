@@ -148,3 +148,18 @@ def test_arm_approach_tolerance_is_wider_than_the_legs(arms_module):
     tolerance = {1: math.radians(settings.approach_tolerance_deg), 17: math.radians(settings.arm_approach_tolerance_deg)}
     assert not commander.at_rest({1: 0.0, 17: -0.174533}, tolerance)
     assert commander.at_rest({17: -0.174533}, tolerance)
+
+
+def test_approach_tolerance_option_never_narrows_the_arms(arms_module, monkeypatch, tmp_path):
+    policy = tmp_path / "policy.onnx"
+    policy.write_bytes(b"")
+    monkeypatch.setattr(arms_module, "run_logged", lambda args: 0)
+    original = arms_module.SETTINGS
+    try:
+        for value, legs, arms in ((5.0, 5.0, 5.0), (1.5, 1.5, 2.0)):
+            arms_module.SETTINGS = original
+            arms_module.main(["--policy", str(policy), "--approach-tolerance-deg", str(value)])
+            assert arms_module.SETTINGS.approach_tolerance_deg == legs
+            assert arms_module.SETTINGS.arm_approach_tolerance_deg == arms
+    finally:
+        arms_module.SETTINGS = original

@@ -156,7 +156,7 @@ Runs a Ver.3 policy on the 12 leg motors (plus the 10 arm motors `16`–`25` for
 | - | `--gain-scale` | `1.0` | Fraction of the trained per-joint gains on the 12 leg motors (arm and neck motors keep their trained gains) |
 | - | `--ankle-gain-scale` | `1.0` | Extra factor 1–2 on the four ankle motors' kp and kd (diagnostic; trained at 1.0) |
 | - | `--max-tilt-deg` | `40` | Trunk tilt stop |
-| - | `--approach-tolerance-deg` | `1.0` | Default-pose tolerance before policy control |
+| - | `--approach-tolerance-deg` | `1.0` | Default-pose tolerance before policy control (arm motors: at least 2 deg) |
 | - | `--fresh-feedback` | Off | Repeat each motor's last MIT frame at the start of every tick and wait up to 5 ms for the replies |
 | - | `--allow-foreign-readers` | Off | Start even when the CAN channels already carry traffic; warn instead of refusing (bench only) |
 
