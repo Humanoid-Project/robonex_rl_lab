@@ -515,6 +515,9 @@ SCHEMA5_JOINT_OBSERVATIONS = {
     "arm_joint_vel_rel": "arm_pos",
 }
 SCHEMA5_ACTION_OBSERVATION = "last_action"
+SCHEMA5_JOINT_FIELDS = {"joint_pos_rel": "pos", "joint_vel_rel": "vel", "arm_joint_pos_rel": "pos", "arm_joint_vel_rel": "vel"}
+SCHEMA5_GAIT_PERIOD_S = 0.8
+SCHEMA5_NECK_EVENT_FUNC = "randomize_neck_target"
 
 
 def saved_cfg(saved_env):
@@ -538,7 +541,9 @@ def saved_term_order(saved_env, name, term):
     if term.get("use_default_offset"):
         raise SystemExit(f"{saved_env}: action term {name} uses the asset default as offset; the manifest needs "
                          "the explicit offsets")
-    missing = [n for n in names if any(n not in (term.get(field) or {}) for field in ("offset", "scale", "clip"))]
+    if any(not isinstance(term.get(field), dict) for field in ("offset", "scale", "clip")):
+        raise SystemExit(f"{saved_env}: action term {name} needs per-joint offset, scale and clip")
+    missing = [n for n in names if any(n not in term[field] for field in ("offset", "scale", "clip"))]
     if missing:
         raise SystemExit(f"{saved_env}: action term {name} lacks offset, scale or clip of {missing}")
     if float(term.get("foot_roll_limit") or 0.0) != 0.0 or term.get("foot_roll_pairs"):
@@ -576,6 +581,17 @@ def saved_held_joints(saved_env, cfg, profile, driven):
     held = [name for name in defaults
             if name not in driven and any(re.fullmatch(pattern, name) for pattern in patterns)]
     held.sort(key=profile.motor_id_for)
+    moved = [name for name in held if float(defaults[name]) != 0.0]
+    if moved:
+        raise SystemExit(f"{saved_env}: held joints {moved} have a non-zero default; a joint without an action term "
+                         "is driven to 0 in training, so the held target is ambiguous")
+    for event, term in (cfg.get("events") or {}).items():
+        if not isinstance(term, dict) or not str(term.get("func") or "").endswith(SCHEMA5_NECK_EVENT_FUNC):
+            continue
+        scale = (term.get("params") or {}).get("range_scale")
+        if scale is None or float(scale) != 0.0:
+            raise SystemExit(f"{saved_env}: event {event} moves the held joints in training (range_scale {scale}); "
+                             "the manifest can only hold them at a fixed target")
     kp, kd = saved_control_gains(saved_env, held) if held else ((), ())
     return {
         "joint_order": held,
@@ -603,6 +619,13 @@ def saved_observation_terms(saved_env, cfg, terms):
         if saved_name in OBSERVATION_GROUP_FIELDS or value is None:
             continue
         name = SAVED_POLICY_TERM_NAMES.get(saved_name, saved_name)
+        if not isinstance(value, dict):
+            raise SystemExit(f"{saved_env}: policy term {saved_name} is not a term config")
+        if value.get("scale") is not None or value.get("clip") is not None or value.get("modifiers"):
+            raise SystemExit(f"{saved_env}: policy term {saved_name} has a scale, clip or modifier; deploy applies none")
+        if name == "gait_phase" and float((value.get("params") or {}).get("period") or 0.0) != SCHEMA5_GAIT_PERIOD_S:
+            raise SystemExit(f"{saved_env}: gait_phase period {(value.get('params') or {}).get('period')}, but deploy "
+                             f"runs the gait clock at {SCHEMA5_GAIT_PERIOD_S} s")
         if name in SCHEMA5_FIXED_OBSERVATIONS:
             size = SCHEMA5_FIXED_OBSERVATIONS[name]
         elif name == SCHEMA5_ACTION_OBSERVATION:
@@ -611,6 +634,9 @@ def saved_observation_terms(saved_env, cfg, terms):
             owner = SCHEMA5_JOINT_OBSERVATIONS[name]
             if owner not in orders:
                 raise SystemExit(f"{saved_env}: policy term {saved_name} reads action term {owner}, which the run lacks")
+            if (value.get("params") or {}).get("field") != SCHEMA5_JOINT_FIELDS[name]:
+                raise SystemExit(f"{saved_env}: policy term {saved_name} reads field "
+                                 f"{(value.get('params') or {}).get('field')!r}, not {SCHEMA5_JOINT_FIELDS[name]!r}")
             asset = ((value.get("params") or {}).get("asset_cfg") or {})
             joints = tuple(str(joint) for joint in (asset.get("joint_names") or ()))
             ordered = bool(asset.get("preserve_order"))
@@ -649,6 +675,10 @@ def check_with_deploy_reader(manifest):
 def export_schema5(args, policy, output, saved_env, description_root, training_root, policy_hz):
     from types import SimpleNamespace
 
+    if not args.checkpoint.expanduser().resolve().is_file():
+        raise SystemExit(f"{args.checkpoint} is not a file")
+    if policy_hz_from_saved_env(saved_env) is None:
+        raise SystemExit(f"{saved_env}: sim.dt and decimation cannot be read; the policy rate is unknown")
     cfg = saved_cfg(saved_env)
     variant = saved_ver3_variant(saved_env)
     if variant is None:
@@ -664,9 +694,13 @@ def export_schema5(args, policy, output, saved_env, description_root, training_r
     if not task or (args.task is not None and args.task != task):
         raise SystemExit(f"{record_path}: the run's task is {task!r}, --task {args.task!r}")
     actions = cfg.get("actions") or {}
-    if list(actions)[0] != "joint_pos":
-        raise SystemExit(f"{saved_env}: the leg term joint_pos must be the first action term, found {list(actions)}")
+    if any(term is None for term in actions.values()) or list(actions)[:1] != ["joint_pos"]:
+        raise SystemExit(f"{saved_env}: the leg term joint_pos must be the first action term and no term may be "
+                         f"empty, found {list(actions)}")
     leg = actions["joint_pos"]
+    if leg.get("use_default_offset") or leg.get("actuation_delay_substeps") is not None:
+        raise SystemExit(f"{saved_env}: the leg term uses the asset default as offset or an actuation delay; "
+                         "the manifest cannot carry either")
     if set(leg.get("joint_names") or ()) != set(VER3_POLICY_JOINT_ORDER) or leg.get("preserve_order"):
         raise SystemExit(f"{saved_env}: leg action joints {leg.get('joint_names')} are not the ver3 policy joints in "
                          "articulation order")
@@ -720,6 +754,18 @@ def export_schema5(args, policy, output, saved_env, description_root, training_r
             "slew": saved_slew_block(saved_env, name, term),
             "foot_roll": False,
         })
+    recorded = [(str(term.get("name")), [str(joint) for joint in term.get("joint_names") or ()])
+                for term in record.get("action_terms") or ()]
+    if recorded != [(term["name"], term["joint_order"]) for term in terms]:
+        raise SystemExit(f"{record_path}: the run recorded action terms {recorded}, but the saved env gives "
+                         f"{[(term['name'], term['joint_order']) for term in terms]}")
+    if list(record.get("policy_action_joint_names") or ()) != [joint for term in terms for joint in term["joint_order"]]:
+        raise SystemExit(f"{record_path}: policy_action_joint_names differs from the action terms' joints in order")
+    agent_path = saved_env.with_name("agent.yaml")
+    clip_actions = saved_cfg(agent_path).get("clip_actions") if agent_path.is_file() else None
+    if clip_actions is None or float(clip_actions) != float(RUNNER_ACTION_CLIP):
+        raise SystemExit(f"{agent_path}: clip_actions {clip_actions}, but robonex_rl_lab RUNNER_ACTION_CLIP is "
+                         f"{RUNNER_ACTION_CLIP}")
     driven = {joint for term in terms for joint in term["joint_order"]}
     observation_terms, observation_size, history_length = saved_observation_terms(saved_env, cfg, terms)
     width = onnx_input_width(policy)
