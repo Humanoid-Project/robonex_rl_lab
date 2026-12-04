@@ -74,6 +74,7 @@ def gate_quick(result, limits):
         check(checks, cell + ".failed_env_fraction", row["failed_env_fraction"], limits["failed_env_fraction_max"], "max")
         check(checks, cell + ".err_vx", row["err_vx"], limits["err_vx_max"], "max")
         check(checks, cell + ".err_wz", row["err_wz"], limits["err_wz_max"], "max")
+        check(checks, cell + ".err_vy", row.get("err_vy"), limits.get("err_vy_max"), "max")
         motion = row.get("motion") or {}
         channels = motion.get("per_channel") or {}
         if not channels:
