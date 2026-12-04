@@ -108,7 +108,7 @@ def rollout(module, tmp_path, name, duration=3.6, **overrides):
     manifest["target_clips"] = [list(clips[name]) for name in manifest["joint_order"]]
     restamped = tmp_path / (name + "_policy_manifest.json")
     restamped.write_text(json.dumps(manifest))
-    contract = module.PolicyContract.load(restamped)
+    contract = module.load_contract(restamped)
     model = module.mujoco.MjModel.from_xml_path(str(scene))
     data = module.mujoco.MjData(model)
     adapter = module.PolicyAdapter(model, policy, contract)

@@ -71,7 +71,7 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
     control_log = []
     motor_ids = [mid for _, mid in module.joint_row_order(contract)]
     offsets = {mid: float(contract.action_offsets[i]) for i, mid in enumerate(motor_ids)}
-    held_ids = module.held_motor_ids(contract.robot_model)
+    held_ids = module.held_motor_ids(contract.robot_model, motor_ids)
     starts = {mid: offsets[mid] + 0.05 for mid in motor_ids}
     starts.update({mid: 0.05 for mid in held_ids})
     starts.update(start_overrides or {})

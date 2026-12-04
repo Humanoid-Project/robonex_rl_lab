@@ -71,11 +71,10 @@ from robonex_sdk_py.robstride.protocol import (
     ZERO_STATUS_INDEX,
     parse_arbitration_id,
 )
-from robot_defs.contract import PolicyContract, python_source_sha256
+from robot_defs.contract import load_contract, python_source_sha256
 from robot_defs.paths import DESCRIPTION_REPO_NAMES, resolve_repo
 from robot_defs.robot import CONTROL_GAINS_BY_ID, POLICY_SLEW_MAX_ACCEL, POLICY_SLEW_MAX_SPEED, robot_model
 from robot_defs.runtime import (
-    OBSERVATION_TERM_SIZES,
     ActionPipeline,
     ObservationHistory,
     assemble_observation,
@@ -136,13 +135,15 @@ HARDWARE_ROBOT_MODEL = "ver3"
 AUX_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.motor_id not in JOINT_BY_ID)
 
 
-def held_motor_ids(robot_model_name):
+def held_motor_ids(robot_model_name, policy_ids=()):
     model = robot_model(robot_model_name)
-    held = sorted(model.hold_joint_pos_by_id())
-    expected = sorted(motor.motor_id for motor in AUX_MOTORS)
+    policy_ids = set(policy_ids)
+    held = sorted(motor_id for motor_id in model.hold_joint_pos_by_id() if motor_id not in policy_ids)
+    expected = sorted(motor.motor_id for motor in AUX_MOTORS if motor.motor_id not in policy_ids)
     if held != expected:
         raise RuntimeError(
-            f"{model.name} holds motor IDs {held}, but every arm and neck motor {expected} must be held"
+            f"{model.name} holds motor IDs {held}, but every arm and neck motor the policy does not drive "
+            f"{expected} must be held"
         )
     return held
 
@@ -883,6 +884,7 @@ class PolicyRunner:
         self.output_name = outputs[0].name
         self.motor_ids = [motor_id for _, motor_id in joint_row_order(contract)]
         self.offsets = np.asarray(contract.action_offsets, dtype=np.float32)
+        self.defaults = np.asarray(contract.joint_defaults, dtype=np.float32)
         self.last_action = np.zeros(contract.action_size, dtype=np.float32)
         self.velocity_command = np.zeros(3, dtype=np.float32)
         self.history = ObservationHistory.from_contract(contract)
@@ -918,7 +920,7 @@ class PolicyRunner:
 
     def observation(self, positions, velocities, angular_velocity, gravity):
         return assemble_observation(
-            positions - self.offsets,
+            positions - self.defaults,
             velocities,
             angular_velocity,
             gravity,
@@ -1363,18 +1365,20 @@ class LoopStats:
 
 def resolve_contract(policy_path):
     manifest_path = policy_path.with_name("policy_manifest.json")
-    contract = PolicyContract.load(manifest_path)
+    contract = load_contract(manifest_path)
     manifest_policy = contract.verify_policy(manifest_path)
     if manifest_policy.resolve() != policy_path:
         raise ValueError(f"policy_manifest.json selects {manifest_policy.name}, not {policy_path.name}")
-    # PolicyRunner always assembles OBSERVATION_TERM_SIZES in order; the size check alone
-    # accepts a manifest whose terms are reordered, so compare names and sizes before any CAN I/O.
-    layout = ObservationHistory.from_contract(contract)
-    if layout.term_sizes != OBSERVATION_TERM_SIZES:
-        raise ValueError(
-            f"observation_terms {list(contract.observation_terms)} do not match the deploy "
-            f"layout {[f'{name}:{size}' for name, size in OBSERVATION_TERM_SIZES]}"
-        )
+    ObservationHistory.from_contract(contract)
+    policy_ids = [motor_id for _, motor_id in joint_row_order(contract)]
+    held = getattr(contract, "held_joints", None)
+    if held is not None:
+        try:
+            expected = held_motor_ids(contract.robot_model, policy_ids)
+        except RuntimeError as error:
+            raise ValueError(str(error)) from error
+        if sorted(held.motor_ids) != expected:
+            raise ValueError(f"manifest held_joints {sorted(held.motor_ids)} differ from the motors deploy holds {expected}")
     # gait_phase_at() advances the clock by 1/50 s per policy step.
     if contract.policy_hz != 50.0:
         raise ValueError(f"policy_hz={contract.policy_hz:g} but the gait clock assumes 50 Hz")
@@ -2320,10 +2324,17 @@ def run_deploy(policy_path, contract, args):
     model_names = joint_names_by_id(contract.robot_model)
     model_limits = model.joint_limits_by_id()
     model_stops = model.stop_limits_by_id()
-    command_limits = {motor_id: model_limits[motor_id] for motor_id in motor_ids}
-    hard_limits = {motor_id: model_stops[motor_id] for motor_id in motor_ids}
+    command_limits = {}
+    hard_limits = {}
+    for motor_id in motor_ids:
+        if motor_id in model_limits:
+            command_limits[motor_id] = model_limits[motor_id]
+            hard_limits[motor_id] = model_stops[motor_id]
+        else:
+            spec = MOTOR_BY_ID[motor_id]
+            command_limits[motor_id] = hard_limits[motor_id] = (spec.lower, spec.upper)
     home_targets = {motor_id: float(contract.action_offsets[index]) for index, (_, motor_id) in enumerate(policy_rows)}
-    hold_ids = held_motor_ids(contract.robot_model)
+    hold_ids = held_motor_ids(contract.robot_model, motor_ids)
     hold_pose = model.hold_joint_pos_by_id()
     for motor_id in hold_ids:
         spec = MOTOR_BY_ID[motor_id]

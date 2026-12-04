@@ -1,0 +1,117 @@
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from robonex_sdk_py.robot.joints import MOTOR_BY_ID
+
+from test_policy_to_real_recording import run_full_deploy
+from test_policy_to_real_timing import FakeSession, FakeSessionOptions, modules, read_csv
+
+DATA = Path(__file__).resolve().parent / "data"
+HANG_POSE = {
+    "left_shoulder_pitch_joint": 0.087266,
+    "left_shoulder_roll_joint": -0.174533,
+    "left_elbow_joint": -1.396263,
+    "right_shoulder_pitch_joint": -0.087266,
+    "right_shoulder_roll_joint": 0.174533,
+    "right_elbow_joint": 1.396263,
+}
+ARM_IDS = list(range(16, 26))
+NECK_IDS = [26, 27]
+
+
+def arms_manifest():
+    data = json.loads((DATA / "policy_manifest_v5.json").read_text())
+    arm = next(term for term in data["action_terms"] if term["name"] == "arm_pos")
+    arm["offsets"] = [HANG_POSE.get(name, 0.0) for name in arm["joint_order"]]
+    return data
+
+
+def arms_contract():
+    from robot_defs.contract import contract_from_dict
+
+    return contract_from_dict(arms_manifest())
+
+
+class ArmsSession(FakeSession):
+    def __init__(self, path, sess_options=None, providers=None):
+        super().__init__(path, sess_options, providers)
+        self.weights = np.random.default_rng(7).normal(0.0, 0.05, size=(22, 385)).astype(np.float32)
+
+    def get_inputs(self):
+        return [SimpleNamespace(name="obs", shape=[1, 385])]
+
+    def get_outputs(self):
+        return [SimpleNamespace(name="actions", shape=[1, 22])]
+
+
+@pytest.fixture
+def arms_module(modules, monkeypatch):
+    _, module = modules
+    monkeypatch.setattr(module, "ort", SimpleNamespace(InferenceSession=ArmsSession, SessionOptions=FakeSessionOptions))
+    return module
+
+
+def test_arms_manifest_is_resolved_before_any_can_io(arms_module, tmp_path):
+    policy = tmp_path / "policy.onnx"
+    policy.write_bytes(b"arms policy")
+    data = arms_manifest()
+    data["policy_sha256"] = hashlib.sha256(policy.read_bytes()).hexdigest()
+    (tmp_path / "policy_manifest.json").write_text(json.dumps(data))
+    contract = arms_module.resolve_contract(policy)
+    assert [motor_id for _, motor_id in arms_module.joint_row_order(contract)][12:] == ARM_IDS
+    assert arms_module.held_motor_ids(contract.robot_model, contract.motor_ids) == NECK_IDS
+
+
+def test_held_motors_are_the_aux_motors_the_policy_does_not_drive(arms_module):
+    assert arms_module.held_motor_ids("ver3") == ARM_IDS + NECK_IDS
+    assert arms_module.held_motor_ids("ver3", list(range(1, 13)) + ARM_IDS) == NECK_IDS
+
+
+def test_arms_policy_runs_on_fake_hardware(arms_module, monkeypatch, tmp_path, capsys):
+    contract = arms_contract()
+    run = run_full_deploy(arms_module, monkeypatch, tmp_path, contract=contract)
+    out = capsys.readouterr().out
+    assert run.error is None
+    assert sorted(run.opened[0]) == list(range(1, 13)) + ARM_IDS + NECK_IDS
+    assert f"held        : {NECK_IDS}" in out
+    for motor_id in ARM_IDS:
+        spec = MOTOR_BY_ID[motor_id]
+        for phase in ("preflight", "enable", "approach", "policy_loop"):
+            assert run.limits[phase][motor_id] == (spec.lower, spec.upper)
+        assert run.limits["approach_command"][motor_id] == (spec.lower, spec.upper)
+    arrays = np.load(run.path.with_name(run.path.stem + "_arrays.npz"))
+    assert arrays["obs"].shape[1] == 385
+    for key in ("raw_action", "policy_action", "targets", "commanded", "pos", "vel", "torque"):
+        assert arrays[key].shape[1] == 22
+    assert all(motor.stopped for motor in run.motors.values())
+
+
+def test_arm_observation_is_relative_to_the_default_pose_not_the_offset(arms_module, monkeypatch, tmp_path, capsys):
+    contract = arms_contract()
+    run = run_full_deploy(arms_module, monkeypatch, tmp_path, contract=contract)
+    capsys.readouterr()
+    assert run.error is None
+    first = run.observations[0]
+    arm_pos_start = (12 + 12 + 3 + 3 + 3 + 2 + 22) * 5
+    arm_rel = first[arm_pos_start:arm_pos_start + 10]
+    arm_names = contract.term("arm_pos").joint_order
+    hang = np.array([HANG_POSE.get(name, 0.0) for name in arm_names])
+    assert arm_rel[arm_names.index("left_elbow_joint")] < -1.0
+    assert np.allclose(arm_rel, hang, atol=0.1)
+
+
+def test_arms_approach_to_the_hang_pose_before_policy_control(arms_module, monkeypatch, tmp_path, capsys):
+    contract = arms_contract()
+    run = run_full_deploy(arms_module, monkeypatch, tmp_path, contract=contract)
+    capsys.readouterr()
+    assert run.error is None
+    phases = read_csv(run.path.with_name(run.path.stem + "_phases.csv"))
+    last_default = [row for row in phases if row["phase"] == "default"][-1]
+    names = dict(zip(contract.motor_ids, contract.joint_order))
+    for motor_id in ARM_IDS:
+        short = names[motor_id].replace("_joint", "")
+        assert float(last_default[f"{short}.commanded"]) == pytest.approx(HANG_POSE.get(names[motor_id], 0.0), abs=1e-4)

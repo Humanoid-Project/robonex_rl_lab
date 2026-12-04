@@ -17,20 +17,19 @@ try:
 except ImportError as error:
     raise SystemExit(f"Missing required package: {error}")
 
-from robonex_sdk_py.robot.joints import MOTOR_BY_ID
+from robonex_sdk_py.robot.joints import JOINT_BY_ID, MOTOR_BY_ID
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "sim2real"))
 sys.path.insert(0, str(ROOT / "sim2sim"))
 from robot_defs.contract import (
-    PolicyContract,
+    load_contract,
     mujoco_bundle_sha256,
     sha256_file,
 )
 from robot_defs.paths import DESCRIPTION_REPO_NAMES, git_commit, resolve_repo
 from robot_defs.robot import POLICY_SLEW_MAX_ACCEL, POLICY_SLEW_MAX_SPEED, control_gains, robot_model
 from robot_defs.runtime import (
-    OBSERVATION_TERM_SIZES,
     ActionPipeline,
     ObservationHistory,
     assemble_observation,
@@ -113,6 +112,7 @@ class PolicyAdapter:
         self.qpos_addresses = model.jnt_qposadr[self.joint_ids].astype(np.int32)
         self.dof_addresses = model.jnt_dofadr[self.joint_ids].astype(np.int32)
         self.default_positions = np.asarray(contract.action_offsets, dtype=np.float64)
+        self.observation_defaults = np.asarray(contract.joint_defaults, dtype=np.float64)
         actuator_ids = []
         for name, joint_id in zip(self.joint_names, self.joint_ids):
             matches = np.flatnonzero(model.actuator_trnid[:, 0] == joint_id)
@@ -122,7 +122,11 @@ class PolicyAdapter:
         self.actuator_ids = np.array(actuator_ids, dtype=np.int32)
         self.profile = robot_model(contract.robot_model)
         gains = control_gains(self.profile.name)
-        hold_names = sorted(self.profile.hold_joint_pos)
+        hold_names = sorted(name for name in self.profile.hold_joint_pos if name not in self.joint_names)
+        held = getattr(contract, "held_joints", None)
+        if held is not None and set(held.joint_order) != set(hold_names):
+            raise RuntimeError(f"manifest held_joints {sorted(held.joint_order)} differ from the joints deploy "
+                               f"holds {hold_names}")
         hold_actuator_ids = []
         for name in hold_names:
             joint_id = required_id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
@@ -167,8 +171,8 @@ class PolicyAdapter:
         self.root_qpos_address = int(model.jnt_qposadr[self.root_joint_id])
         self.home_keyframe_id = required_id(model, mujoco.mjtObj.mjOBJ_KEY, "home")
         home_positions = model.key_qpos[self.home_keyframe_id, self.qpos_addresses]
-        if not np.allclose(home_positions, self.default_positions, rtol=0.0, atol=1.0e-8):
-            raise RuntimeError("MuJoCo home keyframe does not match the policy action offsets")
+        if not np.allclose(home_positions, self.observation_defaults, rtol=0.0, atol=1.0e-8):
+            raise RuntimeError("MuJoCo home keyframe does not match the policy default joint positions")
         self.floor_geom_id = required_id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
         if self.profile.name not in FOOT_BODIES:
             raise RuntimeError(f"No foot bodies known for robot model {self.profile.name}")
@@ -176,17 +180,12 @@ class PolicyAdapter:
         self.left_foot_body_id = required_id(model, mujoco.mjtObj.mjOBJ_BODY, left_foot)
         self.right_foot_body_id = required_id(model, mujoco.mjtObj.mjOBJ_BODY, right_foot)
         self.pipeline = ActionPipeline(contract)
-        self.last_action = np.zeros(12, dtype=np.float32)
+        self.last_action = np.zeros(contract.action_size, dtype=np.float32)
         self.velocity_command = np.zeros(3, dtype=np.float32)
         try:
             self.history = ObservationHistory.from_contract(contract)
         except ValueError as error:
             raise RuntimeError(str(error)) from error
-        if self.history.term_sizes != OBSERVATION_TERM_SIZES:
-            raise RuntimeError(
-                f"observation_terms {list(contract.observation_terms)} do not match the deploy "
-                f"layout {[f'{name}:{size}' for name, size in OBSERVATION_TERM_SIZES]}"
-            )
         self.gait_step = 0
         self.object_velocity = np.zeros(6, dtype=np.float64)
         self.gravity_world = np.array((0.0, 0.0, -1.0), dtype=np.float64)
@@ -209,7 +208,7 @@ class PolicyAdapter:
         return gait_phase_at(self.gait_step, step_dt=1.0 / self.contract.policy_hz, command=self.velocity_command)
 
     def observation(self, data):
-        joint_positions = data.qpos[self.qpos_addresses] - self.default_positions
+        joint_positions = data.qpos[self.qpos_addresses] - self.observation_defaults
         joint_velocities = data.qvel[self.dof_addresses]
         mujoco.mj_objectVelocity(
             self.model,
@@ -297,8 +296,8 @@ class Diagnostics:
         self.contact_normal_force_max = 0.0
         self.fall_time_s = None
         self.roll_reprojected_steps = 0
-        self.last_action = np.zeros(12, dtype=np.float32)
-        self.last_targets = np.zeros(12, dtype=np.float32)
+        self.last_action = np.zeros(adapter.contract.action_size, dtype=np.float32)
+        self.last_targets = np.zeros(adapter.contract.action_size, dtype=np.float32)
 
     def record_policy(self, action, targets):
         self.policy_steps += 1
@@ -436,9 +435,9 @@ class Diagnostics:
             "last_targets_rad_policy_order": self.last_targets.tolist(),
             "runner_action_clip": self.adapter.pipeline.runner_clip,
             "runner_clip_fraction": self.adapter.pipeline.runner_clip_count
-            / max(1, self.adapter.pipeline.policy_call_count * 12),
+            / max(1, self.adapter.pipeline.policy_call_count * self.adapter.contract.action_size),
             "target_clip_fraction": self.adapter.pipeline.target_clip_count
-            / max(1, self.adapter.pipeline.policy_call_count * 12),
+            / max(1, self.adapter.pipeline.policy_call_count * self.adapter.contract.action_size),
             "roll_reprojected_fraction": self.roll_reprojected_steps / max(1, self.policy_steps),
             "policy_mapping": self.adapter.mapping(),
         }
@@ -484,6 +483,8 @@ def apply_joint_friction(model, adapter, levels):
     applied = {}
     ids = motor_ids_by_name(adapter.contract.robot_model)
     for name, dof in zip(adapter.joint_names, adapter.dof_addresses):
+        if ids[name] not in JOINT_BY_ID:
+            continue
         motor = MOTOR_BY_ID[ids[name]].motor_model
         model.dof_frictionloss[dof] = levels[motor]
         applied[name] = float(levels[motor])
@@ -856,7 +857,7 @@ def parse_args():
         parser.error(f"Policy not found: {args.policy}")
     args.manifest = args.policy.with_name("policy_manifest.json")
     try:
-        args.contract = PolicyContract.load(args.manifest)
+        args.contract = load_contract(args.manifest)
         manifest_policy = args.contract.verify_policy(args.manifest)
         if manifest_policy.resolve() != args.policy:
             parser.error(
