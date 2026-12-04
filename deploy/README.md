@@ -13,7 +13,7 @@ pip install -r requirements.txt
 ln -s <policy folder> policies
 ```
 
-`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.5.0/README.md). Policy manifests are schema 4 (`sim2real/robot_defs/manifest_schema4.json`); schema 3 is refused.
+`robonex-sdk-python` is pinned in `requirements.txt` — see [`robonex_sdk_python/README.md`](https://github.com/Humanoid-Project/robonex_sdk_python/blob/v3.5.0/README.md). Policy manifests are schema 5 (`sim2real/robot_defs/manifest_schema5.json`, legs + arms) or schema 4 (`sim2real/robot_defs/manifest_schema4.json`, legs only); schema 3 is refused.
 
 <br>
 
@@ -80,7 +80,7 @@ python -m pytest -q sim2real/tests
 
 ### `isaac2mujoco.py`
 
-Runs a Ver.3 policy in MuJoCo with the deploy PD (`robot_defs` kp/kd per motor ID) on the 12 policy joints and the 12 held arm/neck joints. The manifest next to the policy is checked first (policy file, MuJoCo bundle, action contract, SDK minor, motor IDs, kp/kd); a non-`ver3` manifest is refused.
+Runs a Ver.3 policy in MuJoCo with the deploy PD (`robot_defs` kp/kd per motor ID) on the policy joints (12 legs, plus the 10 arms for schema 5) and holds the other arm/neck joints. The manifest next to the policy is checked first (policy file, MuJoCo bundle, action contract, SDK minor, motor IDs, kp/kd); a non-`ver3` manifest is refused.
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ Runs a Ver.3 policy in MuJoCo with the deploy PD (`robot_defs` kp/kd per motor I
 | - | `--trace` | - | Per-policy-step CSV trace for `scenario_metrics.py` |
 | - | `--metrics-settle-s` | `1.0` | Seconds excluded at the start of each constant-command metrics segment |
 | - | `--slew-limit` | Off | Pass targets through the deploy slew limiter (6 rad/s, 120 rad/s²) |
-| - | `--joint-friction` | Model value | Coulomb friction on the 12 motor joints, RS02 then RS03 (N·m) |
+| - | `--joint-friction` | Model value | Coulomb friction on the 12 leg motor joints, RS02 then RS03 (N·m) |
 | - | `--match-isaac` | Off | Robot-robot collisions off and passive-joint damping 0, as in the Isaac model |
 | - | `--hip-yaw-kp` | `robot_defs` | Hip-yaw position gain override (diagnostic) |
 | - | `--hip-yaw-backlash` | - | Hip-yaw free play in rad, no torque inside it (diagnostic) |
@@ -142,7 +142,7 @@ Hardware tools drive `ver3` only; CAN channels from `~/.config/robonex/bus_map.j
 
 ### `isaac2real.py`
 
-Runs a Ver.3 policy on the 12 leg motors and holds the 12 arm/neck motors (`16`–`27`) at their hold pose, or previews it read-only with `--read`.
+Runs a Ver.3 policy on the 12 leg motors (plus the 10 arm motors `16`–`25` for schema 5) and holds the other arm/neck motors at their hold pose, or previews it read-only with `--read`.
 
 | Command | Option | Default | Description |
 | --- | --- | --- | --- |
