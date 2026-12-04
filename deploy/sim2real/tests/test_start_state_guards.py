@@ -123,43 +123,36 @@ def test_hold_start_blocks_window(capsys):
     assert safety.hold_start_blocks({26: 18.7 * DEG}, {}, 10.0 * DEG) == []
 
 
-def _held(module):
-    ids = module.held_motor_ids(CONTRACT.robot_model)
-    assert ids
-    return ids[0]
-
-
-def test_deploy_refuses_a_held_motor_at_18p7_deg_in_the_preflight(modules, monkeypatch, tmp_path, capsys):
+def test_deploy_accepts_held_motors_away_from_the_hold_pose_and_approaches_them(modules, monkeypatch, tmp_path,
+                                                                                capsys):
     _, new = modules
-    held = _held(new)
-    run = run_full_deploy(new, monkeypatch, tmp_path, start_overrides={held: 18.7 * DEG})
-    out = capsys.readouterr().out
-    assert run.error is not None and "Preflight safety check failed" in str(run.error)
-    assert f"ID {held} start +18.70 deg" in str(run.error) and "--zero-head" not in str(run.error)
-    assert "confirm" not in run.events and "enable" not in run.events
-    assert "BLOCK" in out
-
-
-def test_deploy_passes_a_held_motor_at_3_deg_and_gives_enable_the_hold_window(modules, monkeypatch, tmp_path,
-                                                                              capsys):
-    _, new = modules
-    held = _held(new)
-    run = run_full_deploy(new, monkeypatch, tmp_path, start_overrides={held: 3.0 * DEG})
+    starts = {26: 16.09 * DEG, 27: -14.14 * DEG}
+    run = run_full_deploy(new, monkeypatch, tmp_path, start_overrides=starts)
     capsys.readouterr()
     assert run.error is None
-    kwargs = run.limits["enable_kwargs"]
-    assert kwargs["hold_targets"] == {mid: 0.0 for mid in range(16, 28)}
-    assert kwargs["hold_window"] == pytest.approx(10.0 * DEG)
+    assert run.events.index("confirm") < run.events.index("enable")
+    assert "hold_targets" not in run.limits["enable_kwargs"]
+    assert "hold_window" not in run.limits["enable_kwargs"]
+    for motor_id, start in starts.items():
+        commands = [entry[1] for entry in run.control_log if entry[0] == motor_id]
+        assert abs(commands[0] - start) < 1.0 * DEG
+        steps = [abs(b - a) for a, b in zip(commands, commands[1:])]
+        assert max(steps) <= new.SETTINGS.approach_max_speed * 0.02 * 2.0 + 1e-9
+        assert min(abs(c) for c in commands) < 1.0e-6
 
 
-def test_deploy_refuses_a_held_motor_moved_after_the_preflight(modules, monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("position_deg, blocked", [(16.09, False), (-14.14, False), (-30.0, True), (45.0, True)])
+def test_start_check_on_the_neck_is_its_sdk_limit_only(modules, monkeypatch, position_deg, blocked):
+    from robonex_sdk_py.robot.joints import MOTOR_BY_ID
+
     _, new = modules
-    held = _held(new)
-    run = run_full_deploy(new, monkeypatch, tmp_path, recheck_overrides={held: 18.7 * DEG})
-    capsys.readouterr()
-    assert run.error is not None and "Start re-check after the confirmation failed" in str(run.error)
-    assert f"ID {held} start +18.70 deg" in str(run.error)
-    assert run.events.index("confirm") < run.events.index("brake") and "enable" not in run.events
+    monkeypatch.setattr(safety, "JOINT_MAP", {27: "neck_pitch"})
+    spec = MOTOR_BY_ID[27]
+    motors = {27: SimpleNamespace(read_mech_position=lambda timeout: position_deg * DEG)}
+    _, blocking = new.start_state_check(motors, {27: (spec.lower, spec.upper)}, {}, (), None)
+    assert bool(blocking) == blocked
+    if blocked:
+        assert blocking[0].startswith("ID 27 ") and "outside" in blocking[0]
 
 
 def test_deploy_recheck_refuses_an_ankle_moved_after_the_preflight(modules, monkeypatch, tmp_path, capsys):
