@@ -150,7 +150,7 @@ def test_full_deploy_meta_flag(ptr, monkeypatch, tmp_path, capsys):
 class ReadJoints:
     label = "fake"
 
-    def __init__(self, settings, notes):
+    def __init__(self, settings, notes, motor_ids=None):
         contract = make_contract()
         from robonex_can import motor_ids_by_name
         self.positions = {motor_ids_by_name("ver3")[name]: (float(contract.action_offsets[i]), 0.0)

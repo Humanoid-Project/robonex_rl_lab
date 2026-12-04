@@ -163,3 +163,12 @@ def test_approach_tolerance_option_never_narrows_the_arms(arms_module, monkeypat
             assert arms_module.SETTINGS.arm_approach_tolerance_deg == arms
     finally:
         arms_module.SETTINGS = original
+
+
+def test_read_only_preview_reads_every_policy_motor(arms_module):
+    ids = tuple(range(1, 13)) + tuple(range(16, 26))
+    source = arms_module.ReadOnlyJointSource(arms_module.SETTINGS, [], ids)
+    read = sorted(motor_id for reader in source.readers for motor_id in reader.motor_ids)
+    assert read == sorted(ids)
+    legs = arms_module.ReadOnlyJointSource(arms_module.SETTINGS, [])
+    assert sorted(motor_id for reader in legs.readers for motor_id in reader.motor_ids) == list(range(1, 13))

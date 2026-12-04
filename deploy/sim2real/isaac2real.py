@@ -289,10 +289,13 @@ class MechPosReader(threading.Thread):
 class ReadOnlyJointSource:
     label = "mechPos poll (type 0x11, read-only)"
 
-    def __init__(self, settings, notes):
+    def __init__(self, settings, notes, motor_ids=None):
+        channels = CHANNEL_MOTOR_IDS
+        if motor_ids is not None:
+            channels = motor_ids_by_channel(tuple(MOTOR_BY_ID[motor_id] for motor_id in motor_ids))
         self.readers = [
-            MechPosReader(channel, motor_ids, settings, notes)
-            for channel, motor_ids in CHANNEL_MOTOR_IDS.items()
+            MechPosReader(channel, ids, settings, notes)
+            for channel, ids in channels.items()
         ]
 
     def start(self):
@@ -1497,7 +1500,7 @@ def run_read(policy_path, contract, args):
     notes = []
     runner = PolicyRunner(policy_path, contract)
     runner.velocity_command[:] = (args.vx, args.vy, args.wz)
-    joints = ReadOnlyJointSource(SETTINGS, notes)
+    joints = ReadOnlyJointSource(SETTINGS, notes, runner.motor_ids)
     imu = ImuSource(SETTINGS, notes)
     gravity_bc = GravityBC() if getattr(args, "gravity_bc", False) else None
 
