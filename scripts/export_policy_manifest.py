@@ -297,15 +297,12 @@ def saved_extra_action_terms(saved_env):
 
 
 def extra_action_refusal(saved_env, extra):
-    if not extra:
+    unknown = {name: joints for name, joints in extra.items() if name not in SCHEMA5_EXTRA_TERMS}
+    if not unknown:
         return None
-    legs = len(saved_action_block(saved_env).get("joint_names") or ())
-    total = legs + sum(len(joints) for joints in extra.values())
-    terms = ", ".join(f"{name} ({len(joints)} joints)" for name, joints in extra.items())
-    return (f"{saved_env}: this policy drives {total} actions ({legs} legs + {terms}); robonex_rl_lab has no "
-            f"{total}-action robot profile and robonex_rl_lab/deploy cannot run it yet, so no deploy manifest is written. "
-            f"Arms runs (RoboNex-Ver3-Locomotion-v1) need the arm-action "
-            f"contract in the exporter and robonex_rl_lab/deploy first")
+    terms = ", ".join(f"{name} ({len(joints)} joints)" for name, joints in unknown.items())
+    return (f"{saved_env}: this policy has action terms the schema-5 manifest does not define: {terms}; "
+            f"only {', '.join(SCHEMA5_EXTRA_TERMS)} is exported next to the leg term, so no deploy manifest is written")
 
 
 def saved_roll(action):
@@ -508,6 +505,262 @@ def saved_slew(saved_env):
     }
 
 
+SCHEMA5 = 5
+SCHEMA5_EXTRA_TERMS = ("arm_pos",)
+SCHEMA5_FIXED_OBSERVATIONS = {"imu_ang_vel": 3, "projected_gravity": 3, "velocity_commands": 3, "gait_phase": 2}
+SCHEMA5_JOINT_OBSERVATIONS = {
+    "joint_pos_rel": "joint_pos",
+    "joint_vel_rel": "joint_pos",
+    "arm_joint_pos_rel": "arm_pos",
+    "arm_joint_vel_rel": "arm_pos",
+}
+SCHEMA5_ACTION_OBSERVATION = "last_action"
+
+
+def saved_cfg(saved_env):
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_constructor("tag:yaml.org,2002:python/tuple", lambda loader, node: tuple(loader.construct_sequence(node)))
+    Loader.add_multi_constructor("", lambda loader, suffix, node: None)
+    return yaml.load(saved_env.read_text(), Loader=Loader) or {}
+
+
+def saved_term_order(saved_env, name, term):
+    names = [str(joint) for joint in (term.get("joint_names") or ())]
+    if not names or len(set(names)) != len(names):
+        raise SystemExit(f"{saved_env}: action term {name} has no joint_names or repeats one")
+    if not term.get("preserve_order"):
+        raise SystemExit(f"{saved_env}: action term {name} does not preserve its joint order, so the saved "
+                         "joint_names are not the policy output order")
+    if term.get("use_default_offset"):
+        raise SystemExit(f"{saved_env}: action term {name} uses the asset default as offset; the manifest needs "
+                         "the explicit offsets")
+    missing = [n for n in names if any(n not in (term.get(field) or {}) for field in ("offset", "scale", "clip"))]
+    if missing:
+        raise SystemExit(f"{saved_env}: action term {name} lacks offset, scale or clip of {missing}")
+    if float(term.get("foot_roll_limit") or 0.0) != 0.0 or term.get("foot_roll_pairs"):
+        raise SystemExit(f"{saved_env}: action term {name} carries a foot-roll clip; only the leg term may")
+    if term.get("actuation_delay_substeps") is not None:
+        raise SystemExit(f"{saved_env}: action term {name} has an actuation delay; the manifest cannot carry it")
+    return tuple(names)
+
+
+def saved_slew_block(saved_env, name, term):
+    enabled = term.get("slew_enabled")
+    if not isinstance(enabled, bool):
+        raise SystemExit(f"{saved_env}: action term {name} does not say whether the slew limiter is on")
+    speed, accel = float(term.get("max_speed") or 0.0), float(term.get("max_accel") or 0.0)
+    if enabled and (speed <= 0.0 or accel <= 0.0):
+        raise SystemExit(f"{saved_env}: action term {name} has the slew limiter on without positive limits")
+    return {"enabled": enabled, "max_speed": speed, "max_accel": accel}
+
+
+def saved_default_joint_pos(saved_env, cfg, names):
+    defaults = (((cfg.get("scene") or {}).get("robot") or {}).get("init_state") or {}).get("joint_pos") or {}
+    missing = [name for name in names if name not in defaults]
+    if missing:
+        raise SystemExit(f"{saved_env}: scene.robot.init_state.joint_pos lacks {missing}; the default the "
+                         "relative joint observations subtract is unknown")
+    return [float(defaults[name]) for name in names]
+
+
+def saved_held_joints(saved_env, cfg, profile, driven):
+    robot = (cfg.get("scene") or {}).get("robot") or {}
+    actuators = robot.get("actuators") or {}
+    patterns = [str(expr) for term in actuators.values() if isinstance(term, dict)
+                for expr in (term.get("joint_names_expr") or ())]
+    defaults = (robot.get("init_state") or {}).get("joint_pos") or {}
+    held = [name for name in defaults
+            if name not in driven and any(re.fullmatch(pattern, name) for pattern in patterns)]
+    held.sort(key=profile.motor_id_for)
+    kp, kd = saved_control_gains(saved_env, held) if held else ((), ())
+    return {
+        "joint_order": held,
+        "motor_ids": [int(profile.motor_id_for(name)) for name in held],
+        "targets": [float(defaults[name]) for name in held],
+        "kp": list(kp),
+        "kd": list(kd),
+    }
+
+
+def saved_observation_terms(saved_env, cfg, terms):
+    policy = (cfg.get("observations") or {}).get("policy")
+    if not isinstance(policy, dict):
+        raise SystemExit(f"{saved_env}: no observations.policy group")
+    history = policy.get("history_length")
+    if history is None or int(history) < 1 or not policy.get("flatten_history_dim", True):
+        raise SystemExit(f"{saved_env}: the policy group needs one flattened history_length >= 1, found {history}")
+    if not policy.get("concatenate_terms", True):
+        raise SystemExit(f"{saved_env}: the policy group does not concatenate its terms")
+    history = int(history)
+    orders = {term["name"]: tuple(term["joint_order"]) for term in terms}
+    action_size = sum(len(order) for order in orders.values())
+    sizes = []
+    for saved_name, value in policy.items():
+        if saved_name in OBSERVATION_GROUP_FIELDS or value is None:
+            continue
+        name = SAVED_POLICY_TERM_NAMES.get(saved_name, saved_name)
+        if name in SCHEMA5_FIXED_OBSERVATIONS:
+            size = SCHEMA5_FIXED_OBSERVATIONS[name]
+        elif name == SCHEMA5_ACTION_OBSERVATION:
+            size = action_size
+        elif name in SCHEMA5_JOINT_OBSERVATIONS:
+            owner = SCHEMA5_JOINT_OBSERVATIONS[name]
+            if owner not in orders:
+                raise SystemExit(f"{saved_env}: policy term {saved_name} reads action term {owner}, which the run lacks")
+            asset = ((value.get("params") or {}).get("asset_cfg") or {})
+            joints = tuple(str(joint) for joint in (asset.get("joint_names") or ()))
+            ordered = bool(asset.get("preserve_order"))
+            if (joints != orders[owner]) if ordered else (set(joints) != set(orders[owner]) or len(joints) != len(orders[owner])):
+                raise SystemExit(f"{saved_env}: policy term {saved_name} reads joints {list(joints)}, but action "
+                                 f"term {owner} drives {list(orders[owner])}")
+            if not ordered and owner != "joint_pos":
+                raise SystemExit(f"{saved_env}: policy term {saved_name} does not preserve its joint order")
+            size = len(joints)
+        else:
+            raise SystemExit(f"{saved_env}: policy observation term {saved_name} is not one the schema-5 manifest defines")
+        if int(value.get("history_length") or 0) not in (0, history):
+            raise SystemExit(f"{saved_env}: policy term {saved_name} overrides the group history length")
+        sizes.append((name, size))
+    names = [name for name, _ in sizes]
+    if len(set(names)) != len(names) or SCHEMA5_ACTION_OBSERVATION not in names:
+        raise SystemExit(f"{saved_env}: policy observation terms {names} repeat a term or lack {SCHEMA5_ACTION_OBSERVATION}")
+    return [f"{name}:{size}x{history}" for name, size in sizes], sum(size for _, size in sizes) * history, history
+
+
+def check_with_deploy_reader(manifest):
+    reader_root = Path(__file__).resolve().parents[1] / "deploy" / "sim2real"
+    if not (reader_root / "robot_defs" / "contract.py").is_file():
+        raise SystemExit(f"{reader_root}/robot_defs/contract.py is missing; the schema-5 manifest cannot be checked")
+    sys.path.insert(0, str(reader_root))
+    try:
+        from robot_defs.contract import contract_from_dict
+
+        return contract_from_dict(json.loads(json.dumps(manifest)))
+    except ValueError as error:
+        raise SystemExit(f"robonex_rl_lab/deploy refuses this manifest: {error}")
+    finally:
+        sys.path.remove(str(reader_root))
+
+
+def export_schema5(args, policy, output, saved_env, description_root, training_root, policy_hz):
+    from types import SimpleNamespace
+
+    cfg = saved_cfg(saved_env)
+    variant = saved_ver3_variant(saved_env)
+    if variant is None:
+        raise SystemExit(f"{saved_env}: an arms policy must be trained on a ver3 model")
+    record_path = saved_env.with_name("joint_order.json")
+    if not record_path.is_file():
+        raise SystemExit(f"{record_path} is missing; the resolved leg action order of this run is unknown")
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    if tuple(record["action_joint_names"]) != VER3_POLICY_JOINT_ORDER:
+        raise SystemExit(f"{record_path}: action joint order {record['action_joint_names']} differs from "
+                         f"robonex_rl_lab VER3_POLICY_JOINT_ORDER {list(VER3_POLICY_JOINT_ORDER)}")
+    task = str(record.get("task") or "")
+    if not task or (args.task is not None and args.task != task):
+        raise SystemExit(f"{record_path}: the run's task is {task!r}, --task {args.task!r}")
+    actions = cfg.get("actions") or {}
+    if list(actions)[0] != "joint_pos":
+        raise SystemExit(f"{saved_env}: the leg term joint_pos must be the first action term, found {list(actions)}")
+    leg = actions["joint_pos"]
+    if set(leg.get("joint_names") or ()) != set(VER3_POLICY_JOINT_ORDER) or leg.get("preserve_order"):
+        raise SystemExit(f"{saved_env}: leg action joints {leg.get('joint_names')} are not the ver3 policy joints in "
+                         "articulation order")
+    offsets, scales, clips = saved_action_normalization(saved_env, VER3_POLICY_JOINT_ORDER)
+    inferred, pose = infer_robot_model(saved_env, offsets, scales, clips, models=VER3_MODELS)
+    if pose != "home" or saved_action_pose(saved_env) != pose:
+        raise SystemExit(f"{saved_env}: leg action pose {pose!r} (saved {saved_action_pose(saved_env)!r}); only home is exported")
+    if args.robot_model is not None and args.robot_model != inferred:
+        raise SystemExit(f"--robot-model {args.robot_model}, but the checkpoint was trained as {inferred}")
+    profile = robot_model(inferred)
+    print(f"robot model: {inferred}, task {task} (from {record_path})")
+
+    trained = VER3_DESCRIPTION_MODELS[variant]
+    refusal = description_model_refusal(args.description_model, inferred, trained)
+    if refusal is not None:
+        raise SystemExit(refusal)
+    description_model = description_relative(description_root, args.description_model or trained)
+    description_sha256 = mujoco_bundle_sha256(description_root, description_model)
+
+    leg_order = tuple(profile.policy_joint_order)
+    leg_kp, leg_kd = saved_control_gains(saved_env, leg_order)
+    roll = profile.foot_roll
+    terms = [{
+        "name": "joint_pos",
+        "joint_order": list(leg_order),
+        "motor_ids": [int(v) for v in policy_motor_ids(inferred, leg_order)],
+        "default_joint_pos": saved_default_joint_pos(saved_env, cfg, leg_order),
+        "offsets": [offsets[name] for name in leg_order],
+        "scales": [scales[name] for name in leg_order],
+        "clips": [list(clips[name]) for name in leg_order],
+        "kp": list(leg_kp),
+        "kd": list(leg_kd),
+        "slew": saved_slew_block(saved_env, "joint_pos", leg),
+        "foot_roll": True,
+    }]
+    for name, term in actions.items():
+        if name == "joint_pos" or term is None:
+            continue
+        order = saved_term_order(saved_env, name, term)
+        kp, kd = saved_control_gains(saved_env, order)
+        terms.append({
+            "name": name,
+            "joint_order": list(order),
+            "motor_ids": [int(profile.motor_id_for(joint)) for joint in order],
+            "default_joint_pos": saved_default_joint_pos(saved_env, cfg, order),
+            "offsets": [float(term["offset"][joint]) for joint in order],
+            "scales": [float(term["scale"][joint]) for joint in order],
+            "clips": [[float(v) for v in term["clip"][joint]] for joint in order],
+            "kp": list(kp),
+            "kd": list(kd),
+            "slew": saved_slew_block(saved_env, name, term),
+            "foot_roll": False,
+        })
+    driven = {joint for term in terms for joint in term["joint_order"]}
+    observation_terms, observation_size, history_length = saved_observation_terms(saved_env, cfg, terms)
+    width = onnx_input_width(policy)
+    if width != observation_size:
+        raise SystemExit(f"{policy}: ONNX input width {width}, but the run's policy observation is {observation_size}; "
+                         "export the ONNX from this run's checkpoint")
+    print(f"observation history: {history_length} (from {saved_env}), observation_size {observation_size}")
+    sdk_version, sdk_commit = sdk_identity()
+    print(f"robonex-sdk-python {sdk_version} ({sdk_commit}); kp/kd from {saved_env} scene.robot.actuators")
+    manifest = {
+        "schema_version": SCHEMA5,
+        "task": task,
+        "policy_file": os.path.relpath(policy, output.parent),
+        "policy_sha256": sha256_file(policy),
+        "description_sha256": description_sha256,
+        "training_sha256": python_source_sha256(training_root, ("source", "scripts")),
+        "description_model": description_model,
+        "description_commit": git_commit(description_root),
+        "training_commit": git_commit(training_root),
+        "robot_model": inferred,
+        "sdk_version": sdk_version,
+        "sdk_commit": sdk_commit,
+        "policy_hz": float(policy_hz),
+        "observation_terms": observation_terms,
+        "observation_size": int(observation_size),
+        "action_terms": terms,
+        "action_size": sum(len(term["joint_order"]) for term in terms),
+        "held_joints": saved_held_joints(saved_env, cfg, profile, driven),
+        "runner_action_clip": float(RUNNER_ACTION_CLIP),
+        "foot_roll_limit": float(roll.limit),
+        "foot_roll_coeffs": [float(v) for v in roll.coeffs],
+        "foot_roll_pairs": [[str(pair[0]), str(pair[1]), float(pair[2])] for pair in roll.pairs],
+    }
+    check_with_deploy_reader(manifest)
+    output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    write_receipt(output, policy, args.checkpoint, training_root, SimpleNamespace(
+        policy_sha256=manifest["policy_sha256"], training_commit=manifest["training_commit"],
+        training_sha256=manifest["training_sha256"], robot_model=inferred))
+    print(output)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("policy", type=Path)
@@ -563,9 +816,13 @@ def main():
     saved_env = args.checkpoint.expanduser().resolve().parent / "params" / "env.yaml"
     if not saved_env.is_file():
         raise SystemExit(f"{saved_env} is missing; the export cannot be checked against the run")
-    refusal = extra_action_refusal(saved_env, saved_extra_action_terms(saved_env))
+    extra = saved_extra_action_terms(saved_env)
+    refusal = extra_action_refusal(saved_env, extra)
     if refusal is not None:
         raise SystemExit(refusal)
+    if extra:
+        export_schema5(args, policy, output, saved_env, description_root, training_root, policy_hz)
+        return
     ver3_variant = saved_ver3_variant(saved_env)
     if ver3_variant is None:
         offsets, scales, clips = saved_action_normalization(saved_env)
