@@ -156,23 +156,29 @@ class FakeMotor:
 
     def control(self, pos, vel, kp, kd, torque=0.0):
         self.last_command = pos
+        self.frame_pending = True
         self.log.append((self.motor_id, pos, vel, kp, kd, torque))
 
 
 class FakeJoints:
-    def __init__(self, motors, clock):
+    def __init__(self, motors, clock, frame_driven=False):
         self.motors = motors
         self.clock = clock
+        self.frame_driven = frame_driven
 
     def poll(self):
         t = self.clock.now
         for motor_id, motor in self.motors.items():
+            if self.frame_driven:
+                if not getattr(motor, "frame_pending", False):
+                    continue
+                motor.frame_pending = False
             previous = motor.last_position
             motor.last_position = (previous + 0.3 * (motor.last_command - previous)
                                    + 0.002 * math.sin(2.0 * math.pi * 1.3 * t + motor_id))
             motor.last_velocity = (motor.last_position - previous) / 0.02
             motor.last_torque = 0.5 + 0.1 * math.sin(t + motor_id)
-            motor.last_feedback_time = t - 0.0004 * motor_id
+            motor.last_feedback_time = t if self.frame_driven else t - 0.0004 * motor_id
             motor.last_rx_kernel_time = self.clock.time() - 0.0005
 
     def snapshot(self):

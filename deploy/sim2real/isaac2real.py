@@ -1590,9 +1590,21 @@ def run_read(policy_path, contract, args):
     return 0
 
 
+def refresh_feedback(commander, joints, motors, settings):
+    sent = time.monotonic()
+    commander.send({}, 0.01, settings.approach_max_speed, settings.approach_max_accel, use_velocity_target=True)
+    deadline = sent + 0.5 * settings.feedback_timeout
+    while True:
+        joints.poll()
+        if all(motor.last_feedback_time >= sent for motor in motors.values()) or time.monotonic() >= deadline:
+            return
+        time.sleep(0.001)
+
+
 def approach_pose(commander, joints, targets, motors, limits, settings, label, faults, recorder=None,
                   roll_pairs=(), roll=None, *, command_limits):
     print(f"\nSpeed-limited move to the {label} pose ({settings.approach_max_speed:.2f} rad/s cap).")
+    refresh_feedback(commander, joints, motors, settings)
     tolerance = {
         motor_id: (settings.arm_approach_tolerance_deg if motor_id in ARM_MOTOR_IDS else settings.approach_tolerance_deg)
         * DEG
@@ -2482,6 +2494,7 @@ def run_deploy(policy_path, contract, args):
                 },
             }
         runner.reset()
+        refresh_feedback(commander, joints, motors, SETTINGS)
         policy_loop(
             runner, commander, joints, imu, motors, hard_limits, contract, args, notes, stats,
             faults, thermal, keyboard, telemetry=telemetry, fresh=fresh

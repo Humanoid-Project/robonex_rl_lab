@@ -60,7 +60,7 @@ class RichImuDriver(FakeImuDriver):
 
 
 def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_overrides=None, real_roll_pairs=False,
-                    recheck_overrides=None, contract=None):
+                    recheck_overrides=None, contract=None, enable_latency=None):
     import safety
 
     contract = contract or make_contract()
@@ -78,7 +78,7 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
     motors = {mid: BrakeMotor(mid, starts[mid], control_log, safety.MODE_RUNNING) for mid in motor_ids + held_ids}
     motors[motor_ids[0]].parameters = {0x700B: 17.0, 0x7018: 23.0, 0x701C: 48.2, 0x7005: 0, 0x7029: 1}
     motors[motor_ids[1]].parameters = {0x700B: OSError("bus")}
-    joints = FakeJoints(motors, clock)
+    joints = FakeJoints(motors, clock, frame_driven=enable_latency is not None)
     for motor in motors.values():
         motor.last_feedback_time = clock.now
     hubs = {"can0": FakeHub(joints)}
@@ -95,6 +95,11 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
         seen_limits["enable"] = dict(limits)
         seen_limits["enable_kwargs"] = dict(kwargs)
         events.append("enable")
+        if enable_latency is not None:
+            for mid in sorted(motors_):
+                clock.now += enable_latency
+                motors_[mid].last_feedback_time = clock.now
+                motors_[mid].frame_pending = False
         enabled_out.extend(sorted(motors_))
         return {mid: motors_[mid].last_position for mid in motors_}, enabled_out
 

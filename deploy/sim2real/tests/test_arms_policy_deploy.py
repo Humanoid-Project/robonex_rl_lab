@@ -172,3 +172,17 @@ def test_read_only_preview_reads_every_policy_motor(arms_module):
     assert read == sorted(ids)
     legs = arms_module.ReadOnlyJointSource(arms_module.SETTINGS, [])
     assert sorted(motor_id for reader in legs.readers for motor_id in reader.motor_ids) == list(range(1, 13))
+
+
+def test_24_sequential_enables_do_not_trip_the_first_motor_feedback_age(arms_module, monkeypatch, tmp_path, capsys):
+    run = run_full_deploy(arms_module, monkeypatch, tmp_path, contract=arms_contract(), enable_latency=0.0056)
+    capsys.readouterr()
+    assert run.error is None
+    assert "enable" in run.events
+
+
+def test_without_the_refresh_the_first_motor_feedback_ages_out(arms_module, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(arms_module, "refresh_feedback", lambda *args, **kwargs: None)
+    run = run_full_deploy(arms_module, monkeypatch, tmp_path, contract=arms_contract(), enable_latency=0.0056)
+    capsys.readouterr()
+    assert run.error is not None and "ID 1 feedback timeout" in str(run.error)
