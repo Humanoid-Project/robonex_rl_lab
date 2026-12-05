@@ -101,28 +101,6 @@ def test_enable_refuses_a_motor_missing_from_the_reference():
     assert isinstance(error, RuntimeError) and "ID 2 has no start reference" in str(error)
 
 
-def test_enable_refuses_a_held_motor_outside_its_hold_window():
-    motors, _, error = gate({26: 18.7 * DEG}, hold_targets={26: 0.0}, hold_window=10.0 * DEG)
-    assert isinstance(error, RuntimeError)
-    assert "ID 26 type-0x02 position at enable +18.70 deg is +18.70 deg from its hold pose" in str(error)
-    assert "move it by hand to its hold pose" in str(error) and "--zero-head" not in str(error)
-    assert motors[26].controls == []
-    _, _, starts = gate({26: 3.0 * DEG}, hold_targets={26: 0.0}, hold_window=10.0 * DEG)
-    assert set(starts) == {26}
-    _, _, starts = gate({26: 18.7 * DEG})
-    assert set(starts) == {26}
-
-
-def test_hold_start_blocks_window(capsys):
-    blocks = safety.hold_start_blocks({26: 18.7 * DEG}, {26: 0.0}, 10.0 * DEG)
-    assert len(blocks) == 1 and blocks[0].startswith("ID 26 start +18.70 deg")
-    assert "move it by hand to its hold pose" in blocks[0] and "--zero-head" not in blocks[0]
-    assert "BLOCK" in capsys.readouterr().out
-    assert safety.hold_start_blocks({26: 3.0 * DEG}, {26: 0.0}, 10.0 * DEG) == []
-    assert safety.hold_start_blocks({26: -3.0 * DEG}, {26: 0.0}, 10.0 * DEG) == []
-    assert safety.hold_start_blocks({26: 18.7 * DEG}, {}, 10.0 * DEG) == []
-
-
 def test_deploy_accepts_held_motors_away_from_the_hold_pose_and_approaches_them(modules, monkeypatch, tmp_path,
                                                                                 capsys):
     _, new = modules
