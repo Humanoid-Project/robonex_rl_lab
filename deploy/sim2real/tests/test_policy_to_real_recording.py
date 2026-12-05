@@ -60,7 +60,7 @@ class RichImuDriver(FakeImuDriver):
 
 
 def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_overrides=None, real_roll_pairs=False,
-                    recheck_overrides=None, contract=None, enable_latency=None):
+                    recheck_overrides=None, contract=None, enable_latency=None, command_source=None):
     import safety
 
     contract = contract or make_contract()
@@ -174,7 +174,7 @@ def run_full_deploy(module, monkeypatch, tmp_path, fail_in_policy=False, start_o
     error = None
     try:
         monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", contract.robot_model, raising=False)
-        module.run_deploy(Path("policy.onnx"), contract, args)
+        module.run_deploy(Path("policy.onnx"), contract, args, command_source=command_source)
     except RuntimeError as caught:
         error = caught
     return SimpleNamespace(path=path, events=events, motors=motors, hubs=hubs, error=error,

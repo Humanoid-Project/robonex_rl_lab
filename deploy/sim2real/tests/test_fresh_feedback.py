@@ -457,9 +457,9 @@ def case_flag_on_deploy(harness, tmp):
 
     original_deploy = module.run_deploy
 
-    def run_deploy(policy_path, contract, args):
+    def run_deploy(policy_path, contract, args, **kwargs):
         args.fresh_feedback = True
-        return original_deploy(policy_path, contract, args)
+        return original_deploy(policy_path, contract, args, **kwargs)
 
     out = io.StringIO()
     with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(out):

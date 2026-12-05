@@ -130,9 +130,9 @@ def test_on_feeds_corrected_gravity_and_keeps_gyro(ptr, tmp_path, capsys):
 def test_full_deploy_meta_flag(ptr, monkeypatch, tmp_path, capsys):
     original = ptr.run_deploy
 
-    def with_bc(policy_path, contract, args):
+    def with_bc(policy_path, contract, args, **kwargs):
         args.gravity_bc = True
-        return original(policy_path, contract, args)
+        return original(policy_path, contract, args, **kwargs)
 
     run = run_full_deploy(ptr, monkeypatch, tmp_path / "off")
     assert "gravity_bc" not in load_meta(run.path)
@@ -337,7 +337,7 @@ def test_refused_for_a_policy_without_gravity_or_at_another_rate(ptr, monkeypatc
     assert "100 Hz" in ptr.gravity_bc_reason(other_rate)
     called = []
     monkeypatch.setattr(ptr, "run_read", lambda *a: called.append("read") or 0)
-    monkeypatch.setattr(ptr, "run_deploy", lambda *a: called.append("deploy") or 0)
+    monkeypatch.setattr(ptr, "run_deploy", lambda *a, **k: called.append("deploy") or 0)
     for contract in (no_gravity, other_rate):
         monkeypatch.setattr(ptr, "resolve_contract", lambda path, c=contract: c)
         for read in (True, False):

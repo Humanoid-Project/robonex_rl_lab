@@ -153,7 +153,7 @@ def test_arm_approach_tolerance_is_wider_than_the_legs(arms_module):
 def test_approach_tolerance_option_never_narrows_the_arms(arms_module, monkeypatch, tmp_path):
     policy = tmp_path / "policy.onnx"
     policy.write_bytes(b"")
-    monkeypatch.setattr(arms_module, "run_logged", lambda args: 0)
+    monkeypatch.setattr(arms_module, "run_logged", lambda args, command_source=None: 0)
     original = arms_module.SETTINGS
     try:
         for value, legs, arms in ((5.0, 5.0, 5.0), (1.5, 1.5, 2.0)):

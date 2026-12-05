@@ -24,7 +24,7 @@ def _no_hardware(ptr, monkeypatch, called):
     monkeypatch.setattr(ptr, "open_hardware", refuse)
     monkeypatch.setattr(ptr, "report_sdk", refuse)
     monkeypatch.setattr(ptr, "run_read", lambda *a: called.append("read") or 0)
-    monkeypatch.setattr(ptr, "run_deploy", lambda *a: called.append("deploy") or 0)
+    monkeypatch.setattr(ptr, "run_deploy", lambda *a, **k: called.append("deploy") or 0)
 
 
 def ver2_manifest():
@@ -86,7 +86,7 @@ def test_real_ver2_c280_manifest_is_refused_through_main(modules, monkeypatch, c
 def test_main_reaches_the_run_without_a_version_gate(modules, tmp_path, monkeypatch, capsys):
     _, ptr = modules
     reached = []
-    monkeypatch.setattr(ptr, "run_logged", lambda args: reached.append(args.policy) or 0)
+    monkeypatch.setattr(ptr, "run_logged", lambda args, command_source=None: reached.append(args.policy) or 0)
     for name in ("SETTINGS", "ENABLE_KP", "ENABLE_KD"):
         monkeypatch.setattr(ptr, name, getattr(ptr, name))
     policy = tmp_path / "policy.onnx"

@@ -1944,7 +1944,8 @@ class TelemetryRecorder:
                 DEPLOY_DIR, ("sim2real", "sim2sim")
             ),
             "command": {"vx": args.vx, "vy": args.vy, "wz": args.wz,
-                        "keyboard": bool(getattr(args, "keyboard", False))},
+                        "keyboard": bool(getattr(args, "keyboard", False)),
+                        "source": getattr(args, "command_source_name", None)},
             "settings": {
                 "gain_scale": settings.gain_scale,
                 "ankle_gain_scale": settings.ankle_gain_scale,
@@ -2283,6 +2284,9 @@ def policy_loop(runner, commander, joints, imu, motors, limits, contract, args, 
 
             if keyboard is not None:
                 note = keyboard.poll(runner.velocity_command)
+                bound = bound_command(runner.velocity_command, COMMAND_LIMITS)
+                if bound:
+                    note = f"{note}; {bound}" if note else bound
                 if note:
                     print(f"  [command] {note}   "
                           f"vx {runner.velocity_command[0]:+.2f} "
@@ -2323,7 +2327,7 @@ def start_deltas_deg(values, reference):
     return deltas
 
 
-def run_deploy(policy_path, contract, args):
+def run_deploy(policy_path, contract, args, command_source=None):
     refusal = hardware_model_refusal(contract)
     if refusal:
         raise RuntimeError(refusal)
@@ -2367,7 +2371,9 @@ def run_deploy(policy_path, contract, args):
     commander = None
     faults = FaultMonitor()
     keyboard = None
-    if args.keyboard:
+    if command_source is not None:
+        keyboard = command_source(COMMAND_LIMITS)
+    elif args.keyboard:
         keyboard = KeyboardCommand(COMMAND_LIMITS)
     thermal = ThermalLoad({
         motor_id: RATED_TORQUE[MOTOR_BY_ID[motor_id].motor_model] for motor_id in control_ids
@@ -2660,6 +2666,19 @@ def summarize_run(telemetry, phases, end_meta, exit_text, shutdown_report, stats
         }
 
 
+def bound_command(command, limits):
+    if not all(math.isfinite(float(value)) for value in command):
+        command[:] = 0.0
+        return "non-finite command zeroed"
+    clamped = []
+    for axis, (low, high) in enumerate(limits):
+        value = float(command[axis])
+        if not low <= value <= high:
+            command[axis] = min(high, max(low, value))
+            clamped.append(f"{('vx', 'vy', 'wz')[axis]} {value:+.2f} clamped to {float(command[axis]):+.2f}")
+    return "; ".join(clamped) or None
+
+
 class KeyboardCommand:
     """Drive the velocity command from the terminal while the policy runs.
 
@@ -2910,7 +2929,7 @@ def gravity_bc_reason(contract):
     return None
 
 
-def run(args):
+def run(args, command_source=None):
     try:
         contract = resolve_contract(args.policy)
     except (FileNotFoundError, ValueError) as error:
@@ -2928,7 +2947,7 @@ def run(args):
     try:
         if args.read:
             return run_read(args.policy, contract, args)
-        return run_deploy(args.policy, contract, args)
+        return run_deploy(args.policy, contract, args, command_source=command_source)
     except KeyboardInterrupt:
         print("\nStop requested.")
         return 0
@@ -2937,8 +2956,14 @@ def run(args):
         return 1
 
 
-def main(argv=None):
+def main(argv=None, command_source=None):
     args = parse_args(argv)
+    if command_source is not None:
+        if args.read:
+            raise SystemExit("command_source has no effect in --read mode")
+        if args.keyboard:
+            raise SystemExit("--keyboard and command_source both set the velocity command; use one")
+        args.command_source_name = getattr(command_source, "__name__", type(command_source).__name__)
     global SETTINGS, ENABLE_KP, ENABLE_KD
     SETTINGS = replace(SETTINGS, gain_scale=args.gain_scale, ankle_gain_scale=args.ankle_gain_scale)
     if args.max_tilt_deg is not None:
@@ -2964,14 +2989,14 @@ def main(argv=None):
     ENABLE_KP, ENABLE_KD = resolve_gains(SETTINGS.gain_scale, SETTINGS.ankle_gain_scale)
     previous = install_stop_signals()
     try:
-        return run_logged(args)
+        return run_logged(args, command_source)
     finally:
         restore_signals(previous)
 
 
-def run_logged(args):
+def run_logged(args, command_source=None):
     if args.log is None:
-        return run(args)
+        return run(args, command_source)
     try:
         args.log.parent.mkdir(parents=True, exist_ok=True)
         with args.log.open("x", encoding="utf-8", buffering=1) as log:
@@ -2982,7 +3007,7 @@ def run_logged(args):
             sys.stderr = TeeStream(original_stderr, log, lock)
             try:
                 print(f"Log file    : {args.log}")
-                return run(args)
+                return run(args, command_source)
             finally:
                 sys.stdout = original_stdout
                 sys.stderr = original_stderr
