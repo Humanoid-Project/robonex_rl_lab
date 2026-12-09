@@ -2,6 +2,7 @@ import argparse
 import collections
 import json
 import math
+import os
 import pickle
 import re
 import sys
@@ -72,6 +73,9 @@ SWING_PAIRS = (
 
 NORMALIZER_EPS = 1.0e-2
 ROBOT_MODEL = "ver3"
+TERRAIN_STENCIL = ((0.0, 0.0), (0.15, 0.0), (-0.15, 0.0), (0.0, 0.15), (0.0, -0.15))
+TERRAIN_RAY_START_Z = 50.0
+TERRAIN_FLOOR_GAP_M = 0.05
 
 
 def pd_torque(kp, kd, target, position, velocity, limit):
@@ -866,6 +870,98 @@ def make_key_callback(controller, limits, reset_flag):
     return on_key
 
 
+def terrain_dir():
+    data = Path(os.environ.get("HUMANOID_DATA", Path.home() / ".agents/departments/humanoid/data"))
+    return data / "models" / "terrains"
+
+
+def resolve_terrain(text):
+    path = Path(text).expanduser()
+    if path.suffix == ".npz":
+        if not path.is_file():
+            raise FileNotFoundError(f"terrain file not found: {path}")
+        return path.resolve()
+    path = terrain_dir() / f"{text}.npz"
+    if not path.is_file():
+        names = ", ".join(sorted(p.stem for p in terrain_dir().glob("*.npz"))) or "none"
+        raise FileNotFoundError(f"terrain {text!r} not in {terrain_dir()} (have: {names})")
+    return path
+
+
+class Terrain:
+    def __init__(self, path):
+        with np.load(path) as data:
+            self.meta = json.loads(str(data["meta"]))
+            self.arrays = {key: data[key] for key in data.files if key != "meta"}
+        self.path = Path(path)
+        self.origin_z = float(self.meta["origin_z"])
+        self.model = None
+
+    def attach(self, mujoco, spec):
+        floor = spec.geom("floor")
+        if floor is None:
+            raise RuntimeError("the scene has no geom named 'floor' to take the ground settings from")
+        style = {"friction": list(floor.friction), "solref": list(floor.solref), "solimp": list(floor.solimp),
+                 "condim": int(floor.condim), "material": floor.material, "group": 0}
+        low = 0.0
+        if self.meta["kind"] == "hfield":
+            hs, vs = float(self.arrays["horizontal_scale"]), float(self.arrays["vertical_scale"])
+            for index, (heights, corner) in enumerate(zip(self.arrays["heights"], self.arrays["corners"])):
+                z = heights.astype(np.float64) * vs
+                z_min, span = float(z.min()), max(float(z.max() - z.min()), 1.0e-6)
+                nx, ny = heights.shape
+                half = ((nx - 1) * hs / 2.0, (ny - 1) * hs / 2.0)
+                name = f"terrain_hfield_{index}"
+                spec.add_hfield(name=name, nrow=ny, ncol=nx, size=[half[0], half[1], span, 0.1],
+                                userdata=((z - z_min) / span).T.ravel().tolist())
+                spec.worldbody.add_geom(name=f"terrain_{index}", type=mujoco.mjtGeom.mjGEOM_HFIELD, hfieldname=name,
+                                        pos=[corner[0] + half[0], corner[1] + half[1], z_min], **style)
+                low = min(low, z_min)
+        elif self.meta["kind"] == "boxes":
+            boxes = self.arrays["boxes"]
+            for index, box in enumerate(boxes):
+                spec.worldbody.add_geom(name=f"terrain_{index}", type=mujoco.mjtGeom.mjGEOM_BOX,
+                                        pos=box[:3].tolist(), size=box[3:].tolist(), **style)
+            low = min(low, float(np.min(boxes[:, 2] - boxes[:, 5])))
+        if low < 0.0:
+            floor.pos = [floor.pos[0], floor.pos[1], low - TERRAIN_FLOOR_GAP_M]
+        key = spec.key("home")
+        qpos = list(key.qpos)
+        qpos[2] += self.origin_z
+        key.qpos = qpos
+
+    def bind(self, mujoco, model):
+        robot_in_group = [i for i in range(model.ngeom) if model.geom_bodyid[i] != 0 and model.geom_group[i] == 0]
+        if robot_in_group:
+            raise RuntimeError(f"robot geoms {robot_in_group} are in group 0, which the ground rays use")
+        self.mj, self.model = mujoco, model
+        self.groups = np.zeros(6, dtype=np.uint8)
+        self.groups[0] = 1
+        self.hit = np.zeros(1, dtype=np.int32)
+
+    def height_at(self, data, x, y):
+        start = np.array([x, y, TERRAIN_RAY_START_Z])
+        distance = self.mj.mj_ray(self.model, data, start, np.array([0.0, 0.0, -1.0]), self.groups, 1, -1, self.hit)
+        return TERRAIN_RAY_START_Z - distance if distance >= 0.0 else None
+
+    def ground(self, data, x, y):
+        heights = [self.height_at(data, x + dx, y + dy) for dx, dy in TERRAIN_STENCIL]
+        return float(np.mean([self.origin_z if h is None else h for h in heights]))
+
+    def check(self, data):
+        points = self.arrays["check_xyz"]
+        heights = [self.height_at(data, x, y) for x, y, _ in points]
+        errors = [math.nan if h is None else abs(h - z) for h, (_, _, z) in zip(heights, points)]
+        return {"points": len(points), "abs_error_max_m": float(np.nanmax(errors)),
+                "abs_error_mean_m": float(np.nanmean(errors)), "missed": int(np.isnan(errors).sum())}
+
+    def header(self, data):
+        return {"file": str(self.path), **{k: self.meta[k] for k in ("terrain", "kind", "difficulty", "tiles", "seed",
+                                                                        "origin_z", "isaaclab_commit", "env_yaml")},
+                "check_vs_isaac_mesh": self.check(data),
+                "height_reference": "root z minus the mean ground z of the Isaac 5-point stencil (0.15 m)"}
+
+
 class HeadlessViewer:
     def is_running(self):
         return True
@@ -874,7 +970,7 @@ class HeadlessViewer:
         return None
 
 
-def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
+def simulate(mujoco, model, data, controller, args, viewer, reset_flag, terrain=None):
     plant = controller.plant
     contract = controller.c
     substeps = contract.policy_dt / model.opt.timestep
@@ -915,6 +1011,7 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
             wall_start, sim_start = time.perf_counter(), data.time
         if schedule is not None:
             controller.command[:] = command_at(schedule, data.time)
+        ground = 0.0 if terrain is None else terrain.ground(data, *data.qpos[plant.root_qadr:plant.root_qadr + 2])
         with controller.lock:
             command = controller.command.copy()
             raw, _ = controller.act(data)
@@ -935,7 +1032,7 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
             if not (np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all()):
                 status, reason = "nonfinite", "simulation_state_is_not_finite"
                 break
-            z = float(data.qpos[plant.root_qadr + 2])
+            z = float(data.qpos[plant.root_qadr + 2]) - ground
             stats["root_z_min"] = min(stats["root_z_min"], z)
             roll, pitch, _ = quaternion_to_rpy(data.xquat[plant.base_id])
             stats["roll_abs_max"] = max(stats["roll_abs_max"], abs(roll))
@@ -975,7 +1072,9 @@ def simulate(mujoco, model, data, controller, args, viewer, reset_flag):
         "wall_time_s": time.perf_counter() - wall_start,
         "fall_detected": stats["fall_time_s"] is not None, "fall_time_s": stats["fall_time_s"],
         "fall_cause": stats["fall_cause"],
-        "base_height_min_m": stats["root_z_min"], "base_height_final_m": float(data.qpos[plant.root_qadr + 2]),
+        "base_height_min_m": stats["root_z_min"],
+        "base_height_final_m": float(data.qpos[plant.root_qadr + 2])
+        - (0.0 if terrain is None else terrain.ground(data, *data.qpos[plant.root_qadr:plant.root_qadr + 2])),
         "base_xy_final_m": [float(v) for v in data.qpos[plant.root_qadr:plant.root_qadr + 2]],
         "yaw_final_deg": math.degrees(yaw),
         "roll_abs_max_deg": math.degrees(stats["roll_abs_max"]), "pitch_abs_max_deg": math.degrees(stats["pitch_abs_max"]),
@@ -1063,6 +1162,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Play a ver3 rsl_rl walking checkpoint in MuJoCo (sim-to-sim).")
     parser.add_argument("--checkpoint", type=Path, required=True, help="rsl_rl model_*.pt inside a run directory")
     parser.add_argument("--scene", choices=("full",), default="full")
+    parser.add_argument("--terrain", type=str, help="terrain name in $HUMANOID_DATA/models/terrains (e.g. stairs_up_d0.45) "
+                                                    "or an .npz path from build_mujoco_terrain.py")
     parser.add_argument("--vx", type=float, default=0.3)
     parser.add_argument("--vy", type=float, default=0.0)
     parser.add_argument("--wz", type=float, default=0.0)
@@ -1096,6 +1197,11 @@ def parse_args(argv=None):
             parser.error(f"--scenario: {error}")
     if args.joint_friction is not None and any(not math.isfinite(v) or v < 0.0 for v in args.joint_friction):
         parser.error("--joint-friction needs two finite non-negative values")
+    if args.terrain is not None:
+        try:
+            args.terrain = resolve_terrain(args.terrain)
+        except FileNotFoundError as error:
+            parser.error(f"--terrain: {error}")
     return args
 
 
@@ -1110,7 +1216,14 @@ def main(argv=None):
     state = load_state_dict(args.checkpoint)
     actor = ActorMLP(state, contract.agent, contract.observation_size, contract.action_size)
     scene = root / description_relative(root, description_file("ver3", "scene"))
-    model = mujoco.MjModel.from_xml_path(str(scene))
+    terrain = None if args.terrain is None else Terrain(args.terrain)
+    if terrain is None:
+        model = mujoco.MjModel.from_xml_path(str(scene))
+    else:
+        spec = mujoco.MjSpec.from_file(str(scene))
+        terrain.attach(mujoco, spec)
+        model = spec.compile()
+        terrain.bind(mujoco, model)
     data = mujoco.MjData(model)
     plant = MujocoPlant(mujoco, model, contract)
     mismatched = plant.gain_mismatches()
@@ -1160,19 +1273,22 @@ def main(argv=None):
         "command": [args.vx, args.vy, args.wz] if not args.scenario else args.scenario,
         "trained_command_limits": contract.command_limits,
     }
+    if terrain is not None:
+        mujoco.mj_forward(model, data)
+        header["terrain"] = terrain.header(data)
     if contract.arm is not None:
         header.update({"action_size": contract.action_size, "arm_joint_order": list(contract.arm.joint_order),
                        "arm_slew": bool(arm_slew)})
     reset_flag = threading.Event()
     if args.headless:
-        result = simulate(mujoco, model, data, controller, args, HeadlessViewer(), reset_flag)
+        result = simulate(mujoco, model, data, controller, args, HeadlessViewer(), reset_flag, terrain)
     else:
         import mujoco.viewer
         print("keys: W/S forward  A/D turn  Q/E strafe  SPACE stop  R reset", flush=True)
         print(f"command  vx={args.vx:+.2f} m/s  vy={args.vy:+.2f} m/s  wz={args.wz:+.2f} rad/s", flush=True)
         with mujoco.viewer.launch_passive(model, data, key_callback=make_key_callback(
                 controller, contract.command_limits, reset_flag)) as viewer:
-            result = simulate(mujoco, model, data, controller, args, viewer, reset_flag)
+            result = simulate(mujoco, model, data, controller, args, viewer, reset_flag, terrain)
     result = {**header, **result}
     text = json.dumps(result, indent=2)
     if args.output is not None:
