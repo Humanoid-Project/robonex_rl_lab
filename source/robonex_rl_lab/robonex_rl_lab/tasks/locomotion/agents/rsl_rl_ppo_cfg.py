@@ -98,3 +98,8 @@ class V3ArmsPPORunnerCfg(V3PPORunnerCfg):
     def __post_init__(self):
         values = {field.name: getattr(self.algorithm, field.name) for field in dataclasses.fields(self.algorithm)}
         self.algorithm = SmoothArmsPpoAlgorithmCfg(**values)
+
+
+@configclass
+class V3ArmsTerrainCriticPPORunnerCfg(V3ArmsPPORunnerCfg):
+    obs_groups = {"policy": ["policy"], "critic": ["policy", "critic", "critic_terrain"]}

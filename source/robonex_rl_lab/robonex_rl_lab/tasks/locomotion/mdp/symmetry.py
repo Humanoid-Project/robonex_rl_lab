@@ -50,6 +50,10 @@ _FOOT_PAIR_TERMS = {
     "foot_friction": (1, 0, 3, 2),
 }
 
+_RAY_GRID_TERMS = ("height_scan",)
+
+_RAY_MIRROR_TOL = 1e-6
+
 
 def _mirror_name(name: str) -> str:
     if name.startswith("l_"):
@@ -160,6 +164,54 @@ def _check_pair_order(env: ManagerBasedRLEnv, group: str, term: str) -> None:
         raise RuntimeError(f"observation term {term!r} needs preserve_order=True so its slots follow [l_*, r_*]")
 
 
+def _ray_grid_mirror(starts: torch.Tensor, directions: torch.Tensor | None = None) -> torch.Tensor:
+    starts = torch.as_tensor(starts).detach().to("cpu", torch.float64)
+    if starts.dim() == 3:
+        starts = starts[0]
+    if starts.dim() != 2 or starts.shape[-1] < 2:
+        raise RuntimeError(f"ray starts must be (rays, 3), got {tuple(starts.shape)}")
+    xy = starts[:, :2]
+    mirrored = xy * torch.tensor([1.0, -1.0], dtype=xy.dtype)
+    gap = (xy[None, :, :] - mirrored[:, None, :]).abs().amax(-1)
+    best, index = gap.min(dim=1)
+    if best.numel() and best.max().item() > _RAY_MIRROR_TOL:
+        lonely = (best > _RAY_MIRROR_TOL).nonzero().flatten().tolist()
+        raise RuntimeError(f"rays {lonely} have no (x, -y) partner within {_RAY_MIRROR_TOL}; the scan grid is not "
+                           "left-right symmetric about the sensor's x axis")
+    if sorted(index.tolist()) != list(range(index.numel())):
+        raise RuntimeError("the ray mirror map is not a permutation; two rays share a position")
+    if starts.shape[-1] > 2 and (starts[:, 2] - starts[index, 2]).abs().max().item() > _RAY_MIRROR_TOL:
+        raise RuntimeError("mirrored rays start at different heights")
+    if directions is not None:
+        directions = torch.as_tensor(directions).detach().to("cpu", torch.float64)
+        if directions.dim() == 3:
+            directions = directions[0]
+        flip = torch.tensor([1.0, -1.0, 1.0], dtype=directions.dtype)
+        if (directions[index] - directions * flip).abs().max().item() > _RAY_MIRROR_TOL:
+            raise RuntimeError("ray directions do not mirror about the sensor's x-z plane")
+    return index
+
+
+def _ray_grid_index(env: ManagerBasedRLEnv, group: str, term: str) -> torch.Tensor:
+    cfgs = env.observation_manager._group_obs_term_cfgs[group]
+    names = env.observation_manager.active_terms[group]
+    sensor_cfg = cfgs[names.index(term)].params.get("sensor_cfg")
+    if sensor_cfg is None:
+        raise RuntimeError(f"observation term {term!r} has no sensor_cfg; its ray grid cannot be mirrored")
+    sensors = getattr(env.scene, "sensors", None) or {}
+    if sensor_cfg.name not in sensors:
+        raise RuntimeError(f"observation term {term!r} reads sensor {sensor_cfg.name!r}, which the scene lacks")
+    sensor = sensors[sensor_cfg.name]
+    starts = getattr(sensor, "ray_starts", None)
+    if starts is None:
+        raise RuntimeError(f"sensor {sensor_cfg.name!r} has no ray_starts; is it an initialized RayCaster?")
+    alignment = getattr(getattr(sensor, "cfg", None), "ray_alignment", None)
+    if alignment == "world":
+        raise RuntimeError(f"sensor {sensor_cfg.name!r} uses world-aligned rays; a body-frame mirror does not apply")
+    index = _ray_grid_mirror(starts, getattr(sensor, "ray_directions", None))
+    return index.to(device=env.device, dtype=torch.long)
+
+
 def _group_layout(env: ManagerBasedRLEnv, group: str, mirror):
     manager = env.observation_manager
     terms = manager.active_terms[group]
@@ -194,6 +246,11 @@ def _group_layout(env: ManagerBasedRLEnv, group: str, mirror):
             if index.numel() != frame:
                 raise RuntimeError(f"term {name!r} frame dim {frame}, pair map has {index.numel()}")
             _check_pair_order(env, group, name)
+            sign = torch.ones(frame, device=env.device)
+        elif name in _RAY_GRID_TERMS:
+            index = _ray_grid_index(env, group, name)
+            if index.numel() != frame:
+                raise RuntimeError(f"term {name!r} frame dim {frame}, the sensor has {index.numel()} rays")
             sign = torch.ones(frame, device=env.device)
         else:
             raise RuntimeError(f"observation term {name!r} has no mirror rule")
