@@ -38,6 +38,8 @@ def main():
     args = parser.parse_args()
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     state_dict = checkpoint["model_state_dict"]
+    if any(key.startswith("estimator.") for key in state_dict):
+        raise SystemExit("this checkpoint has a terrain estimator with memory; an actor-only export would be wrong")
     actor = ExportedActor(state_dict, args.eps).eval()
     observation_size = state_dict["actor.0.weight"].shape[1]
     args.output.parent.mkdir(parents=True, exist_ok=True)

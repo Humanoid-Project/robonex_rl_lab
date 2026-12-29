@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
 
 
-__all__ = ["compute_symmetric_states"]
+__all__ = ["compute_symmetric_states", "compute_symmetric_states_with_belief"]
 
 
 _CACHE: dict[int, dict] = {}
@@ -53,6 +53,12 @@ _FOOT_PAIR_TERMS = {
 _RAY_GRID_TERMS = ("height_scan",)
 
 _RAY_MIRROR_TOL = 1e-6
+
+_BELIEF_GROUP = "terrain_belief"
+
+_BELIEF_MAP_GROUP = "critic_terrain"
+
+_BELIEF_TAIL_SIGNS = (1.0, -1.0, 1.0, 1.0)
 
 
 def _mirror_name(name: str) -> str:
@@ -314,4 +320,25 @@ def compute_symmetric_states(env, obs=None, actions=None):
     else:
         actions_aug = None
 
+    return obs_aug, actions_aug
+
+
+def _mirror_belief(env, belief: torch.Tensor) -> torch.Tensor:
+    blocks, history = _layout(env)["groups"][_BELIEF_MAP_GROUP]
+    if len(blocks) != 1 or history != 1:
+        raise RuntimeError(f"group {_BELIEF_MAP_GROUP!r} must hold one height scan frame to mirror the terrain belief")
+    index = blocks[0][1]
+    rays = index.numel()
+    if belief.shape[-1] != rays + len(_BELIEF_TAIL_SIGNS):
+        raise RuntimeError(f"terrain belief has {belief.shape[-1]} values, expected {rays + len(_BELIEF_TAIL_SIGNS)}")
+    tail = belief[:, rays:] * torch.tensor(_BELIEF_TAIL_SIGNS, dtype=belief.dtype, device=belief.device)
+    return torch.cat((belief[:, :rays][:, index], tail), dim=-1)
+
+
+@torch.no_grad()
+def compute_symmetric_states_with_belief(env, obs=None, actions=None):
+    obs_aug, actions_aug = compute_symmetric_states(env, obs=obs, actions=actions)
+    if obs is not None:
+        batch = obs.batch_size[0]
+        obs_aug[_BELIEF_GROUP][batch:] = _mirror_belief(env.unwrapped, obs[_BELIEF_GROUP])
     return obs_aug, actions_aug

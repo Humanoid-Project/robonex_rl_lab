@@ -15,7 +15,7 @@ from isaaclab_rl.rsl_rl import (
     RslRlSymmetryCfg,
 )
 from robonex_rl_lab.assets.robots.robonex import RUNNER_ACTION_CLIP
-from robonex_rl_lab.algorithms import SmoothPPO
+from robonex_rl_lab.algorithms import SmoothPPO, TerrainBeliefActorCritic, TerrainBeliefPPO
 
 from ..mdp import symmetry
 
@@ -103,3 +103,41 @@ class V3ArmsPPORunnerCfg(V3PPORunnerCfg):
 @configclass
 class V3ArmsTerrainCriticPPORunnerCfg(V3ArmsPPORunnerCfg):
     obs_groups = {"policy": ["policy"], "critic": ["policy", "critic", "critic_terrain"]}
+
+
+@configclass
+class TerrainBeliefActorCriticCfg(RslRlPpoActorCriticCfg):
+    class_name: str = TerrainBeliefActorCritic.__name__
+    belief_encoder_dims: list[int] = [256]
+    belief_feature_dim: int = 128
+    belief_gru_dims: list[int] = [64, 32]
+    belief_decoder_dim: int = 128
+    belief_refine_limit: float = 0.25
+    belief_map_scale: float = 0.1
+    belief_map_center: float = 0.44
+    belief_velocity_scale: float = 0.5
+    belief_confidence_sigma: float = 0.05
+
+
+@configclass
+class TerrainBeliefPpoAlgorithmCfg(SmoothArmsPpoAlgorithmCfg):
+    class_name: str = TerrainBeliefPPO.__name__
+    belief_learning_rate: float = 1.0e-3
+    belief_epochs: int = 2
+    belief_mini_batches: int = 4
+    belief_max_grad_norm: float = 1.0
+    belief_grid_shape: tuple[int, int] = (11, 17)
+
+
+@configclass
+class V3ArmsTerrainBeliefPPORunnerCfg(V3ArmsTerrainCriticPPORunnerCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        policy = {field.name: getattr(self.policy, field.name) for field in dataclasses.fields(self.policy)}
+        policy.pop("class_name")
+        self.policy = TerrainBeliefActorCriticCfg(**policy)
+        values = {field.name: getattr(self.algorithm, field.name) for field in dataclasses.fields(self.algorithm)}
+        values.pop("class_name")
+        values["symmetry_cfg"] = self.algorithm.symmetry_cfg.replace(
+            data_augmentation_func=symmetry.compute_symmetric_states_with_belief)
+        self.algorithm = TerrainBeliefPpoAlgorithmCfg(**values)

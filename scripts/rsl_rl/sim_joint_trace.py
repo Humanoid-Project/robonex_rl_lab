@@ -349,6 +349,7 @@ def main():
             raw_all = actions[idx].clone()
             raw = raw_all[leg_slice]
             obs, _, dones, _ = env.step(actions)
+            runner.alg.policy.reset(dones)
             state = terminal.pop() if terminal else None
             if step < args_cli.warmup_steps:
                 continue

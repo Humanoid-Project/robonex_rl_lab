@@ -72,6 +72,7 @@ SWING_PAIRS = (
 )
 
 NORMALIZER_EPS = 1.0e-2
+BELIEF_LOG_VAR_RANGE = (-8.0, 4.0)
 ROBOT_MODEL = "ver3"
 TERRAIN_STENCIL = ((0.0, 0.0), (0.15, 0.0), (-0.15, 0.0), (0.0, 0.15), (0.0, -0.15))
 TERRAIN_RAY_START_Z = 50.0
@@ -177,10 +178,19 @@ def load_state_dict(path):
     return {k: np.asarray(v) for k, v in checkpoint["model_state_dict"].items()}
 
 
+def _elu(x):
+    return np.where(x > 0.0, x, np.expm1(np.minimum(x, 0.0))).astype(np.float32)
+
+
 class ActorMLP:
+    policy_class = "ActorCritic"
+
+    def reset(self):
+        pass
+
     def __init__(self, state, agent_cfg, observation_size, action_size):
         policy = agent_cfg["policy"]
-        if policy.get("class_name") != "ActorCritic":
+        if policy.get("class_name") != self.policy_class:
             raise RuntimeError(f"unsupported policy class {policy.get('class_name')}")
         if policy.get("activation") != "elu":
             raise RuntimeError(f"unsupported activation {policy.get('activation')}")
@@ -208,8 +218,71 @@ class ActorMLP:
         for index, (weight, bias) in enumerate(self.layers):
             x = weight @ x + bias
             if index < len(self.layers) - 1:
-                x = np.where(x > 0.0, x, np.expm1(np.minimum(x, 0.0))).astype(np.float32)
+                x = _elu(x)
         return x
+
+
+class TerrainBeliefActor(ActorMLP):
+    policy_class = "TerrainBeliefActorCritic"
+
+    def __init__(self, state, agent_cfg, observation_size, action_size):
+        policy = agent_cfg["policy"]
+        self.weights = {k[len("estimator."):]: v.astype(np.float32) for k, v in state.items()
+                        if k.startswith("estimator.")}
+        self.rays = self.weights["map_head.weight"].shape[0]
+        super().__init__(state, agent_cfg, observation_size + self.rays + 4, action_size)
+        self.env_size = observation_size
+        self.map_scale = np.float32(policy["belief_map_scale"])
+        self.map_center = np.float32(policy["belief_map_center"])
+        self.refine_limit = np.float32(policy["belief_refine_limit"])
+        self.confidence_sigma = np.float32(policy["belief_confidence_sigma"])
+        self.reset()
+
+    def reset(self):
+        self.h1 = np.zeros(self.weights["gru_1.weight_hh"].shape[1], dtype=np.float32)
+        self.h2 = np.zeros(self.weights["gru_2.weight_hh"].shape[1], dtype=np.float32)
+        self.belief = None
+
+    def _linear(self, name, x):
+        return self.weights[f"{name}.weight"] @ x + self.weights[f"{name}.bias"]
+
+    def _mlp(self, name, x):
+        indices = sorted(int(k.split(".")[1]) for k in self.weights if k.startswith(name + ".") and k.endswith(".weight"))
+        for index in indices[:-1]:
+            x = _elu(self._linear(f"{name}.{index}", x))
+        return self._linear(f"{name}.{indices[-1]}", x)
+
+    def _gru(self, name, x, h):
+        w = self.weights
+        ri, zi, ni = np.split(w[f"{name}.weight_ih"] @ x + w[f"{name}.bias_ih"], 3)
+        rh, zh, nh = np.split(w[f"{name}.weight_hh"] @ h + w[f"{name}.bias_hh"], 3)
+        r = 1.0 / (1.0 + np.exp(-(ri + rh)))
+        z = 1.0 / (1.0 + np.exp(-(zi + zh)))
+        return ((1.0 - z) * np.tanh(ni + r * nh) + z * h).astype(np.float32)
+
+    def estimate(self, observation):
+        n = self.env_size
+        x = (np.asarray(observation, dtype=np.float32) - self.mean[:n]) / (self.std[:n] + np.float32(NORMALIZER_EPS))
+        feature = _elu(self._mlp("encoder", x))
+        velocity = self._linear("velocity_head", feature)
+        self.h1 = self._gru("gru_1", np.concatenate((feature, velocity)), self.h1)
+        self.h2 = self._gru("gru_2", self.h1, self.h2)
+        memory = np.concatenate((self.h1, self.h2))
+        instant = self.map_center + self.map_scale * self._linear("map_head", feature)
+        refine = self.refine_limit * np.tanh(self._mlp("decoder", np.concatenate((memory, feature))))
+        log_var = np.clip(self._linear("log_var_head", memory), *BELIEF_LOG_VAR_RANGE)
+        confidence = np.exp(-self.map_scale * np.exp(0.5 * log_var) / self.confidence_sigma)
+        return np.concatenate((instant + refine, velocity, confidence)).astype(np.float32)
+
+    def __call__(self, observation):
+        self.belief = self.estimate(observation)
+        return super().__call__(np.concatenate((np.asarray(observation, dtype=np.float32), self.belief)))
+
+
+def make_actor(state, agent_cfg, observation_size, action_size):
+    name = agent_cfg["policy"].get("class_name")
+    kind = TerrainBeliefActor if name == TerrainBeliefActor.policy_class else ActorMLP
+    return kind(state, agent_cfg, observation_size, action_size)
 
 
 def _func_name(term):
@@ -740,6 +813,8 @@ class Controller:
         if self.arm_pipeline is not None:
             self.arm_pipeline.reset()
         self.history.reset()
+        if hasattr(self.actor, "reset"):
+            self.actor.reset()
         self.last_action = np.zeros(self.c.action_size, dtype=np.float32)
         self.step = 0
         self.joint_frames = collections.deque(maxlen=self.joint_delay + 1)
@@ -1214,7 +1289,7 @@ def main(argv=None):
         args.checkpoint.parent, root / description_relative(root, description_file("ver3", "constants")))
     contract = RunContract(args.checkpoint.parent, leg_order)
     state = load_state_dict(args.checkpoint)
-    actor = ActorMLP(state, contract.agent, contract.observation_size, contract.action_size)
+    actor = make_actor(state, contract.agent, contract.observation_size, contract.action_size)
     scene = root / description_relative(root, description_file("ver3", "scene"))
     terrain = None if args.terrain is None else Terrain(args.terrain)
     if terrain is None:

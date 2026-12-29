@@ -226,12 +226,20 @@ class SmoothPPO(PPO):
     def _actor_in_features(self) -> int:
         return next(m for m in self.policy.actor.modules() if isinstance(m, nn.Linear)).in_features
 
+    def _actor_manager_groups(self) -> list[str]:
+        return list(self.policy.obs_groups["policy"])
+
+    def _actor_extra_features(self) -> int:
+        return 0
+
     def configure_hf_gyro(self, env) -> None:
         unwrapped = env.unwrapped
-        groups = self.policy.obs_groups["policy"]
+        groups = self._actor_manager_groups()
+        extra = self._actor_extra_features()
         lo, hi, history, width = resolve_obs_term_slice(unwrapped.observation_manager, groups, self.gyro_term)
-        if width != self._actor_in_features():
-            raise RuntimeError(f"actor input is {self._actor_in_features()} wide, observation groups give {width}")
+        if width + extra != self._actor_in_features():
+            raise RuntimeError(
+                f"actor input is {self._actor_in_features()} wide, observation groups give {width + extra}")
         if abs(float(unwrapped.step_dt) - self.step_dt) > 1e-9:
             raise RuntimeError(f"step_dt {self.step_dt} differs from the environment step {unwrapped.step_dt}")
         axes = (hi - lo) // history
@@ -239,7 +247,7 @@ class SmoothPPO(PPO):
             raise RuntimeError(f"term {self.gyro_term!r} has {axes} values per frame, expected 3")
         scales = resolve_action_scales(unwrapped.action_manager, self.action_term, self.action_scales)
         with torch.no_grad():
-            num_actions = self._actor_mean_normalized(torch.zeros(1, width, device=self.device)).shape[-1]
+            num_actions = self._actor_mean_normalized(torch.zeros(1, width + extra, device=self.device)).shape[-1]
         if scales.numel() != num_actions:
             raise RuntimeError(f"{scales.numel()} action scales for {num_actions} actions")
         form = "open loop"

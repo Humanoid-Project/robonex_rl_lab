@@ -545,7 +545,7 @@ def _transition_state(unwrapped, contact_ids, foot_ids, joint_ids, corners, mass
     return contact, error, foot_delta, com_offset
 
 
-def run_transition_cell(name, env, unwrapped, policy, term, forced, joint_names, joint_ids, fail_terms,
+def run_transition_cell(name, env, unwrapped, policy, policy_nn, term, forced, joint_names, joint_ids, fail_terms,
                         period_steps, push_velocity_range, reference_width, seed):
     cell = TRANSITION_CELLS[name]
     device = unwrapped.device
@@ -573,11 +573,13 @@ def run_transition_cell(name, env, unwrapped, policy, term, forced, joint_names,
     forced[:] = target
     term.vel_command_b.copy_(forced)
     env.reset()
+    policy_nn.reset()
     obs = env.get_observations()
     for step in range(recorder.last_step() + 1):
         forced[:] = torch.where((step >= switch_dev).unsqueeze(1), torch.zeros_like(target), target)
         actions = policy(obs)
-        obs, _, _, _ = env.step(actions)
+        obs, _, dones, _ = env.step(actions)
+        policy_nn.reset(dones)
         failed = torch.zeros(unwrapped.num_envs, dtype=torch.bool, device=device)
         for term_name in fail_terms:
             failed |= unwrapped.termination_manager.get_term(term_name)
@@ -796,6 +798,7 @@ def main():
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
     runner.load(os.path.abspath(args_cli.checkpoint))
     policy = runner.get_inference_policy(device=env.unwrapped.device)
+    policy_nn = runner.alg.policy
 
     unwrapped = env.unwrapped
     if args_cli.slew_limit:
@@ -965,7 +968,7 @@ def main():
     for name in wanted:
         if name in TRANSITION_CELLS:
             results[name] = run_transition_cell(
-                name, env, unwrapped, policy, term, forced, joint_names, joint_ids,
+                name, env, unwrapped, policy, policy_nn, term, forced, joint_names, joint_ids,
                 [t for t in unwrapped.termination_manager.active_terms if t != "time_out"],
                 period_steps, push_velocity_range, reference_width, args_cli.seed)
             continue
@@ -973,6 +976,7 @@ def main():
         forced[:] = torch.tensor(command, device=unwrapped.device)
         term.vel_command_b.copy_(forced)
         env.reset()
+        policy_nn.reset()
         obs = env.get_observations()
         metrics._reset_state()
         metrics.take_log()  # clear accumulators
@@ -1019,7 +1023,8 @@ def main():
         head_sq = torch.zeros(unwrapped.num_envs, dtype=torch.float64, device=unwrapped.device)
         for step in range(args_cli.warmup_steps + args_cli.measure_steps):
             actions = policy(obs)
-            obs, _, _, _ = env.step(actions)
+            obs, _, dones, _ = env.step(actions)
+            policy_nn.reset(dones)
             forced[:] = target
             # replicate the deployed pipeline: runner clip, scale+offset, then the target fence
             pre = torch.clamp(actions[:, leg_slice], -agent_cfg.clip_actions, agent_cfg.clip_actions)
