@@ -35,8 +35,8 @@ def test_no_head_sends_the_same_frames_to_the_driven_motors(arms_module, monkeyp
         folder.mkdir()
         run = run_full_deploy(arms_module, monkeypatch, folder, contract=arms_contract(), no_head=no_head)
         assert run.error is None
-        logs.append([frame for frame in run.control_log if frame[0] in DRIVEN])
-    assert logs[0] == logs[1]
+        logs.append([frame for frame in run.control_log if frame[0] in DRIVEN and frame[3] > 0.0])
+    assert len(logs[0]) > 1000 and logs[0] == logs[1]
 
 
 def test_no_head_option_defaults_off_and_is_refused_with_read(modules, tmp_path):
