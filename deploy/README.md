@@ -158,6 +158,7 @@ Runs a Ver.3 policy on the 12 leg motors (plus the 10 arm motors `16`–`25` for
 | - | `--max-tilt-deg` | `40` | Trunk tilt stop |
 | - | `--approach-tolerance-deg` | `1.0` | Default-pose tolerance before policy control (arm motors: at least 2 deg) |
 | - | `--fresh-feedback` | Off | Repeat each motor's last MIT frame at the start of every tick and wait up to 5 ms for the replies |
+| - | `--no-head` | Off | Head removed from the robot: the neck motors `26`–`27` are not opened, enabled or held |
 | - | `--allow-foreign-readers` | Off | Start even when the CAN channels already carry traffic; warn instead of refusing (bench only) |
 
 ```bash

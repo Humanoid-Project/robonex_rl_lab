@@ -132,6 +132,7 @@ class TeeStream:
 CHANNEL_MOTOR_IDS = motor_ids_by_channel()
 HARDWARE_ROBOT_MODEL = "ver3"
 AUX_MOTORS = tuple(motor for motor in ALL_MOTORS if motor.motor_id not in JOINT_BY_ID)
+HEAD_MOTOR_IDS = tuple(sorted(motor.motor_id for motor in AUX_MOTORS if motor.hardware_name.startswith("neck_")))
 
 
 def held_motor_ids(robot_model_name, policy_ids=()):
@@ -2354,6 +2355,12 @@ def run_deploy(policy_path, contract, args, command_source=None):
             command_limits[motor_id] = hard_limits[motor_id] = (spec.lower, spec.upper)
     home_targets = {motor_id: float(contract.action_offsets[index]) for index, (_, motor_id) in enumerate(policy_rows)}
     hold_ids = held_motor_ids(contract.robot_model, motor_ids)
+    no_head = getattr(args, "no_head", False)
+    if no_head:
+        driven = sorted(set(HEAD_MOTOR_IDS) & set(motor_ids))
+        if driven:
+            raise RuntimeError(f"--no-head: the policy drives head motors {driven}")
+        hold_ids = [motor_id for motor_id in hold_ids if motor_id not in HEAD_MOTOR_IDS]
     hold_pose = model.hold_joint_pos_by_id()
     for motor_id in hold_ids:
         spec = MOTOR_BY_ID[motor_id]
@@ -2452,6 +2459,8 @@ def run_deploy(policy_path, contract, args, command_source=None):
         print(f"  motor IDs   : {sorted(motor_ids)}")
         if hold_ids:
             print(f"  held        : {sorted(hold_ids)}  ({contract.robot_model} hold pose; frames sent after the leg frames)")
+        if no_head:
+            print(f"  no head     : motors {list(HEAD_MOTOR_IDS)} are not opened, enabled or held (--no-head)")
         print(f"  tilt stop   : {SETTINGS.max_tilt_deg:g} deg from vertical")
         print("  The robot must hang on the stand or be held; this tool cannot catch a fall.")
         print("  Keep the emergency stop within reach.")
@@ -2866,6 +2875,11 @@ def parse_args(argv=None):
         ),
     )
     parser.add_argument(
+        "--no-head",
+        action="store_true",
+        help="The head is removed from the robot: leave the neck motors out instead of holding them",
+    )
+    parser.add_argument(
         "--ankle-gain-scale",
         type=float,
         default=Settings.ankle_gain_scale,
@@ -2892,6 +2906,8 @@ def parse_args(argv=None):
         parser.error("--ankle-gain-scale must be in [1, 2]")
     if args.keyboard and args.read:
         parser.error("--keyboard has no effect in --read mode")
+    if args.no_head and args.read:
+        parser.error("--no-head has no effect in --read mode (the neck motors are never read there)")
     for name, value, limit in (
         ("--vx", args.vx, COMMAND_LIMITS[0]),
         ("--vy", args.vy, COMMAND_LIMITS[1]),
