@@ -192,9 +192,7 @@ def check_foreign_traffic(motor_ids, interface="socketcan", allow=False, sys_net
         + f"\n  Find it by hand: {FOREIGN_HAND_CHECK}"
     )
     if not allow:
-        raise RuntimeError(
-            text + "\n  Stop that program first; --allow-foreign-readers runs anyway (bench use only)."
-        )
+        raise RuntimeError(text + "\n  Stop that program first.")
     print("Warning: " + text + "\n  Continuing because of --allow-foreign-readers.")
     return lines
 

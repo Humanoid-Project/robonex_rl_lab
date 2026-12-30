@@ -641,13 +641,24 @@ def test_arms_and_neck_are_held_at_zero_with_their_own_gains(modules):
     ptr = modules[1]
     held = ptr.held_motor_ids("ver3")
     assert held == list(range(16, 28))
-    kp, kd = ptr.resolve_gains(1.0, 1.5)
+    kp, kd = ptr.resolve_gains()
     assert (kp[27], kd[27]) == (20.0, 1.0)
-    assert kp[5] == 60.0 and kp[2] == 100.0
+    assert kp[5] == 40.0 and kp[2] == 100.0
     contract = make_contract()
     motors = {27: SimpleNamespace(last_position=math.radians(1.5), last_velocity=0.0, last_torque=0.4, last_temp=31.0)}
     lines = ptr.format_held_lines(contract, motors, {27: 0.0})
     assert len(lines) == 1 and "neck_pitch_joint" in lines[0] and "+1.50d" in lines[0] and "(held)" in lines[0]
+
+
+@pytest.mark.parametrize("option", (["--gain-scale", "1.0"], ["--ankle-gain-scale", "1.0"], ["--fresh-feedback"],
+                                    ["--allow-foreign-readers"]))
+def test_removed_options_are_refused(modules, tmp_path, capsys, option):
+    ptr = modules[1]
+    policy = tmp_path / "policy.onnx"
+    policy.write_bytes(b"")
+    with pytest.raises(SystemExit) as info:
+        ptr.parse_args(["--policy", str(policy), *option])
+    assert info.value.code == 2 and f"unrecognized arguments: {option[0]}" in capsys.readouterr().err
 
 
 def test_zero_head_flag_is_gone(modules, tmp_path, capsys):

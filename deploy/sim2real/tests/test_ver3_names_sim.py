@@ -42,7 +42,7 @@ def test_ver3_contract_gives_the_same_ids_and_leg_gains(ptr):
     rows = ptr.joint_row_order(contract)
     assert [mid for _, mid in rows] == POLICY_IDS
     assert rows[0] == ("left_hip_yaw_joint", 1)
-    kp, kd = ptr.resolve_gains(1.0)
+    kp, kd = ptr.resolve_gains()
     v3 = robot_model("ver3").names_by_id
     from robot_defs.robot import control_gains
     gains = control_gains("ver3")

@@ -42,7 +42,7 @@ def test_foreign_traffic_moving_tx_is_refused_with_rates_and_hand_check(tmp_path
                                     sleep=lambda s: _bump(root, channels[0], "tx_packets", 50))
     text = str(info.value)
     assert f"{channels[0]}: 100 tx/s, 0 rx/s" in text
-    assert bench.FOREIGN_HAND_CHECK in text and "--allow-foreign-readers" in text
+    assert bench.FOREIGN_HAND_CHECK in text and "Stop that program first." in text
     assert all(f"{channel}:" not in text for channel in channels[1:])
 
 
@@ -91,7 +91,7 @@ class Opened(Exception):
     pass
 
 
-def run_deploy_to_open(module, monkeypatch, root, sleep, allow=False):
+def run_deploy_to_open(module, monkeypatch, root, sleep):
     opened = []
 
     def open_hardware(ids, interface, host_id):
@@ -108,8 +108,7 @@ def run_deploy_to_open(module, monkeypatch, root, sleep, allow=False):
     monkeypatch.setattr(module, "brake_and_stop", lambda *args, **kwargs: {})
     monkeypatch.setattr(module, "shutdown_report_lines", lambda report: [])
     monkeypatch.setattr(module.ImuSource, "stop", lambda self: None)
-    args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, keyboard=False, duration=1.0, telemetry=None,
-                           allow_foreign_readers=allow)
+    args = SimpleNamespace(vx=0.0, vy=0.0, wz=0.0, keyboard=False, duration=1.0, telemetry=None)
     try:
         monkeypatch.setattr(module, "HARDWARE_ROBOT_MODEL", make_contract().robot_model, raising=False)
         module.run_deploy(Path("policy.onnx"), make_contract(), args)
@@ -135,21 +134,3 @@ def test_deploy_still_counters_open_the_bus(modules, monkeypatch, tmp_path, caps
     root = _fake_sysfs(tmp_path, list(bench.bus_plan(LEG_IDS)))
     opened, error = run_deploy_to_open(new, monkeypatch, root, lambda s: None)
     assert error is None and opened and sorted(opened[0]) == sorted(LEG_IDS + list(range(16, 28)))
-
-
-def test_deploy_allow_foreign_readers_warns_and_opens(modules, monkeypatch, tmp_path, capsys):
-    _, new = modules
-    channels = list(bench.bus_plan(LEG_IDS))
-    root = _fake_sysfs(tmp_path, channels)
-    opened, error = run_deploy_to_open(new, monkeypatch, root, lambda s: _bump(root, channels[0], "rx_packets", 7),
-                                       allow=True)
-    assert error is None and opened
-    assert "Continuing because of --allow-foreign-readers" in capsys.readouterr().out
-
-
-def test_deploy_allow_foreign_readers_flag(modules, tmp_path):
-    _, new = modules
-    policy = tmp_path / "policy.onnx"
-    policy.write_bytes(b"")
-    assert new.parse_args(["--policy", str(policy)]).allow_foreign_readers is False
-    assert new.parse_args(["--policy", str(policy), "--allow-foreign-readers"]).allow_foreign_readers is True

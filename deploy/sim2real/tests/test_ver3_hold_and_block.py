@@ -42,7 +42,7 @@ def test_ver3_with_no_model_blocked_holds_all_twelve_at_zero_after_the_legs(modu
     assert run.error is None
     legs = [mid for _, mid in ptr.joint_row_order(contract)]
     assert run.opened[0] == legs + AUX_IDS
-    kp, kd = ptr.resolve_gains(1.0)
+    kp, kd = ptr.resolve_gains()
     assert (kp[16], kd[16]) == (40.0, 2.0) and (kp[20], kd[20]) == (10.0, 0.5) and (kp[27], kd[27]) == (20.0, 1.0)
     for mid in AUX_IDS:
         held = [frame for frame in run.control_log if frame[0] == mid and frame[3] > 0.0]
