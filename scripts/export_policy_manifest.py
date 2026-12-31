@@ -550,6 +550,8 @@ def saved_term_order(saved_env, name, term):
         raise SystemExit(f"{saved_env}: action term {name} carries a foot-roll clip; only the leg term may")
     if term.get("actuation_delay_substeps") is not None:
         raise SystemExit(f"{saved_env}: action term {name} has an actuation delay; the manifest cannot carry it")
+    if float(term.get("lowpass_hz") or 0.0) != 0.0:
+        raise SystemExit(f"{saved_env}: action term {name} has a target low-pass; the manifest cannot carry it")
     return tuple(names)
 
 

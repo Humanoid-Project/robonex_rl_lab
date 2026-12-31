@@ -462,6 +462,7 @@ class RunContract:
             slew_enabled=bool(action.get("slew_enabled", True)),
             slew_max_speed=float(action.get("max_speed", 6.0)),
             slew_max_accel=float(action.get("max_accel", 120.0)),
+            lowpass_hz=float(action.get("lowpass_hz") or 0.0),
         )
 
     def _resolve_order(self, names, preserve_order):
@@ -483,6 +484,14 @@ def slew_limit_step(position, velocity, target, dt, max_speed, max_accel):
     next_position = np.where(arrived, target, next_position)
     next_velocity = np.where(arrived, 0.0, next_velocity)
     return next_position, next_velocity
+
+
+def lowpass_step(position, velocity, target, dt, cutoff_hz):
+    omega = 2.0 * math.pi * cutoff_hz
+    decay = math.exp(-omega * dt)
+    error = position - target
+    rate = velocity + omega * error
+    return target + (error + rate * dt) * decay, (velocity - omega * rate * dt) * decay
 
 
 class ActionPipeline:
@@ -547,6 +556,8 @@ class ArmPipeline:
     def reset(self):
         self.slew_position = np.zeros(len(self.a.joint_order))
         self.slew_velocity = np.zeros(len(self.a.joint_order))
+        self.lowpass_position = np.zeros(len(self.a.joint_order))
+        self.lowpass_velocity = np.zeros(len(self.a.joint_order))
         self.calls = 0
         self.runner_clipped = 0
         self.target_clipped = 0
@@ -561,6 +572,10 @@ class ArmPipeline:
         self.calls += 1
         self.runner_clipped += int(np.count_nonzero(clipped != raw))
         self.target_clipped += int(np.count_nonzero(targets != scaled))
+        if self.a.lowpass_hz > 0.0:
+            self.lowpass_position, self.lowpass_velocity = lowpass_step(
+                self.lowpass_position, self.lowpass_velocity, targets, self.policy_dt, self.a.lowpass_hz)
+            targets = self.lowpass_position.copy()
         if self.slew:
             self.slew_position, self.slew_velocity = slew_limit_step(
                 self.slew_position, self.slew_velocity, targets, self.policy_dt, self.a.slew_max_speed,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -39,6 +40,14 @@ def slew_limit_step(position, velocity, target, dt, max_speed, max_accel):
     next_position = torch.where(arrived, target, next_position)
     next_velocity = torch.where(arrived, torch.zeros_like(next_velocity), next_velocity)
     return next_position, next_velocity
+
+
+def lowpass_step(position, velocity, target, dt, cutoff_hz):
+    omega = 2.0 * math.pi * cutoff_hz
+    decay = math.exp(-omega * dt)
+    error = position - target
+    rate = velocity + omega * error
+    return target + (error + rate * dt) * decay, (velocity - omega * rate * dt) * decay
 
 
 def foot_roll(upper, lower, coeffs):
@@ -120,6 +129,13 @@ class Ver2JointPositionAction(SlewLimitedJointPositionAction):
         self.foot_roll_clipped = torch.zeros(self.num_envs, len(self._roll_pairs), dtype=torch.bool, device=self.device)
         self.foot_roll_excess = torch.zeros(self.num_envs, device=self.device)
         self.foot_roll_slew_clipped = torch.zeros_like(self.foot_roll_clipped)
+        self._lowpass_hz = float(getattr(cfg, "lowpass_hz", 0.0))
+        if not 0.0 <= self._lowpass_hz < float("inf"):
+            raise ValueError(f"lowpass_hz must be finite and nonnegative, got {self._lowpass_hz}")
+        if self._lowpass_hz > 0.0 and cfg.foot_roll_limit > 0.0:
+            raise ValueError("lowpass_hz cannot be combined with a foot-roll clip")
+        self._lowpass_position = self._slew_position.clone()
+        self._lowpass_velocity = torch.zeros_like(self._lowpass_position)
         self._delay_range = cfg.actuation_delay_substeps
         if self._delay_range is not None:
             values = tuple(self._delay_range)
@@ -186,6 +202,10 @@ class Ver2JointPositionAction(SlewLimitedJointPositionAction):
 
     def reset(self, env_ids: Sequence[int] | None = None) -> None:
         super().reset(env_ids)
+        if self._lowpass_hz > 0.0:
+            ids = slice(None) if env_ids is None else env_ids
+            self._lowpass_position[ids] = self._slew_position[ids]
+            self._lowpass_velocity[ids] = 0.0
         if self._delay_range is not None:
             ids = slice(None) if env_ids is None else env_ids
             self._delay_last[ids] = self._asset.data.default_joint_pos[ids][:, self._joint_ids]
@@ -193,6 +213,17 @@ class Ver2JointPositionAction(SlewLimitedJointPositionAction):
 
     def _process_targets(self, actions: torch.Tensor):
         JointPositionAction.process_actions(self, actions)
+        if self._lowpass_hz > 0.0:
+            position, velocity = lowpass_step(
+                self._lowpass_position,
+                self._lowpass_velocity,
+                self._processed_actions,
+                self._slew_dt,
+                self._lowpass_hz,
+            )
+            self._lowpass_position[:] = position
+            self._lowpass_velocity[:] = velocity
+            self._processed_actions = position.clone()
         roll_clip = self.cfg.foot_roll_limit > 0.0
         if roll_clip:
             requested = self._processed_actions
@@ -237,3 +268,4 @@ class Ver2JointPositionActionCfg(SlewLimitedJointPositionActionCfg):
 @configclass
 class ArmJointPositionActionCfg(Ver2JointPositionActionCfg):
     mirror_signs: dict[str, float] | None = None
+    lowpass_hz: float = 0.0
