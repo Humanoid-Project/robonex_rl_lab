@@ -111,6 +111,7 @@ from deploy_effects import (
     apply_push_interval,
     apply_base_load_pin,
     apply_terrain_eval,
+    apply_trained_arm_lowpass,
     apply_training_env_cfg,
     check_robot_identity,
     pin_floor_friction,
@@ -732,6 +733,8 @@ def main():
         print(f"[eval] training config: {apply_training_env_cfg(env_cfg, args_cli.checkpoint)}")
         env_cfg.scene.num_envs = args_cli.num_envs
     env_cfg.seed = args_cli.seed
+    arm_lowpass_hz = apply_trained_arm_lowpass(env_cfg, args_cli.checkpoint)
+    print(f"[eval] arm target low-pass: {arm_lowpass_hz}")
     push_standing_template = getattr(env_cfg.events, "push_standing", None)
     push_velocity_range = None
     if push_standing_template is not None:
@@ -863,6 +866,7 @@ def main():
             "gravity_bias": gravity_bias,
             "joint_friction_pin_nm": friction_pinned,
             "floor_friction": floor_friction,
+            "arm_lowpass_hz": arm_lowpass_hz,
             "terrain": terrain_eval,
             "base_com": base_com,
             "base_load": base_load,

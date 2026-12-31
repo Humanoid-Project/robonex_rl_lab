@@ -417,6 +417,18 @@ def saved_action_terms(checkpoint):
     return None if not isinstance(actions, dict) else {k: v for k, v in actions.items() if v is not None}
 
 
+def apply_trained_arm_lowpass(env_cfg, checkpoint):
+    trained = (saved_action_terms(checkpoint) or {}).get("arm_pos")
+    value = float(trained.get("lowpass_hz") or 0.0) if isinstance(trained, dict) else 0.0
+    term = getattr(getattr(env_cfg, "actions", None), "arm_pos", None)
+    if term is None or not hasattr(term, "lowpass_hz"):
+        if value != 0.0:
+            raise RuntimeError(f"the checkpoint was trained with arm_pos.lowpass_hz={value}, which this task cannot apply")
+        return None
+    term.lowpass_hz = value
+    return value
+
+
 def saved_robot(checkpoint):
     path = pathlib.Path(checkpoint).resolve().parent / "params" / "env.yaml"
     if not path.is_file():
