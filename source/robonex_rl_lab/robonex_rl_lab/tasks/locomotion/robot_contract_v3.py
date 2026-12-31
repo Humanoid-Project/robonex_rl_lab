@@ -6,6 +6,7 @@ from robonex_rl_lab.assets.robots import ver2 as _ver2_names
 from robonex_rl_lab.assets.robots import ver3 as _ver3_names
 from robonex_rl_lab.assets.robots.paths import DESCRIPTION_REPO_NAMES, description_file, repo_file
 from robonex_rl_lab.assets.robots.robonex import ARMATURE, PEAK_TORQUE, RATED_TORQUE, VELOCITY_LIMIT
+from robonex_rl_lab.assets.robots.robonex import VER3, action_normalization
 
 V2_POLICY_JOINT_ORDER = _ver2_names.POLICY_JOINT_ORDER
 VER3_POLICY_JOINT_ORDER = _ver3_names.POLICY_JOINT_ORDER
@@ -89,9 +90,9 @@ BASE_HEIGHT = CONSTANTS["home_base_height"]
 FOOT_ORIGIN_REST_HEIGHT = CONSTANTS["foot_origin_rest_height"]
 FOOT_SOLE_CORNERS = tuple(tuple(c) for c in CONSTANTS["foot_sole_corners"])
 
-ACTION_OFFSETS = {V2_TO_V3[k]: v for k, v in v2.ACTION_OFFSETS.items()}
-ACTION_SCALES = {V2_TO_V3[k]: v for k, v in v2.ACTION_SCALES.items()}
-ACTION_CLIPS = {V2_TO_V3[k]: v for k, v in v2.ACTION_CLIPS.items()}
+ACTION_OFFSETS, ACTION_SCALES, ACTION_CLIPS = (
+    {V2_TO_V3[k]: values[V2_TO_V3[k]] for k in v2.LEG_JOINTS} for values in action_normalization(0.01, model="ver3")
+)
 FOOT_ROLL_PAIRS = tuple((v3_name(u), v3_name(l), s) for u, l, s in v2.FOOT_ROLL_PAIRS)
 JOINT_ZERO_OFFSET_RANGE = {name: (0.0, 0.0) for name in LEG_JOINTS}
 
@@ -104,9 +105,8 @@ for _name in UPPER_JOINTS:
         raise RuntimeError(f"{_name}: ver3 default pose is expected to be 0, got {_default[_name]}")
 _limits = {k: tuple(v) for k, v in CONSTANTS["provisional_limits"].items()}
 for _name in LEG_JOINTS:
-    v2_lim = v2.JOINT_LIMITS[next(k for k, v in V2_TO_V3.items() if v == _name)]
-    if max(abs(a - b) for a, b in zip(_limits[_name], v2_lim)) > 1e-9:
-        raise RuntimeError(f"{_name}: ver3 limits {_limits[_name]} differ from ver2 {v2_lim}")
+    if max(abs(a - b) for a, b in zip(_limits[_name], VER3.joint_limits[_name])) > 1e-9:
+        raise RuntimeError(f"{_name}: ver3 limits {_limits[_name]} ({CONSTANTS_PATH}) differ from the rl_lab robot definition {VER3.joint_limits[_name]}")
 NECK_LIMITS = {name: _limits[name] for name in NECK_JOINTS}
 ARM_LIMITS = {name: _limits[name] for name in ARM_JOINTS}
 

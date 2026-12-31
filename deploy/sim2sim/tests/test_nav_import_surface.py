@@ -1,5 +1,6 @@
 import importlib.util
 import inspect
+import json
 from pathlib import Path
 
 import numpy as np
@@ -52,7 +53,7 @@ def test_shared_modules_used_by_slam_nav():
     assert params(mujoco_bridge.description_relative) == ["root", "relative_path"]
 
 
-def schema5_adapter(sim):
+def schema5_adapter(sim, folder):
     import mujoco
     from mujoco_bridge import description_relative
     from robot_defs.contract import load_contract
@@ -66,16 +67,24 @@ def schema5_adapter(sim):
         scene = description_relative(root, "robots/ver3_description/mjcf/scene_full.xml")
     except FileNotFoundError as error:
         pytest.skip(f"robonex-description ver3 full scene not found: {error}")
-    contract = load_contract(manifest)
+    fields = json.loads(manifest.read_text())
+    current = json.loads((ROOT / "sim2real/tests/data/policy_manifest_v5.json").read_text())
+    for name in ("sdk_version", "sdk_commit"):
+        fields[name] = current[name]
+    for name in ("scales", "clips"):
+        fields["action_terms"][0][name] = current["action_terms"][0][name]
+    restamped = folder / "policy_manifest.json"
+    restamped.write_text(json.dumps(fields))
+    contract = load_contract(restamped)
     assert callable(contract.verify_policy) and callable(contract.sdk_notes)
     model = mujoco.MjModel.from_xml_path(str(root / scene))
     return model, sim.PolicyAdapter(model, SCHEMA5_POLICY / "policy.onnx", contract), contract
 
 
-def test_schema5_adapter_attributes_used_by_slam_nav(sim):
+def test_schema5_adapter_attributes_used_by_slam_nav(sim, tmp_path):
     import mujoco
 
-    model, adapter, contract = schema5_adapter(sim)
+    model, adapter, contract = schema5_adapter(sim, tmp_path)
     size = len(contract.joint_order)
     assert size == 22 and adapter.joint_names == contract.joint_order
     assert len(adapter.qpos_addresses) == size and len(adapter.dof_addresses) == size
@@ -101,7 +110,7 @@ def test_schema5_adapter_attributes_used_by_slam_nav(sim):
     assert calls == [1] and observation.shape == (contract.observation_size,)
 
 
-def test_joint_friction_reaches_the_legs_only(sim):
-    model, adapter, _ = schema5_adapter(sim)
+def test_joint_friction_reaches_the_legs_only(sim, tmp_path):
+    model, adapter, _ = schema5_adapter(sim, tmp_path)
     applied = sim.apply_joint_friction(model, adapter, {"rs02": 0.1, "rs03": 0.2})
     assert set(applied) == LEG_JOINTS

@@ -3,7 +3,7 @@ from dataclasses import dataclass, field, replace
 
 import robonex_sdk_py
 
-ROBONEX_SDK_VERSION = "3.5.0"
+ROBONEX_SDK_VERSION = "3.6.0"
 if robonex_sdk_py.__version__ != ROBONEX_SDK_VERSION:
     raise ImportError(
         f"robonex_rl_lab is pinned to robonex-sdk-python {ROBONEX_SDK_VERSION}, "
@@ -77,6 +77,22 @@ JOINT_LIMITS_BY_ID = {joint.motor_id: (joint.lower, joint.upper) for joint in AC
 STOP_LIMITS_BY_ID = {
     motor_id: (math.radians(lower), math.radians(upper)) for motor_id, (lower, upper) in STOP_LIMITS_DEG.items()
 }
+VER2_JOINT_LIMITS_BY_ID = {
+    **JOINT_LIMITS_BY_ID,
+    5: (-0.656244, 0.506145),
+    6: (-0.593412, 0.472984),
+    11: (-0.506145, 0.656244),
+    12: (-0.472984, 0.593412),
+}
+VER2_STOP_LIMITS_BY_ID = {
+    **STOP_LIMITS_BY_ID,
+    **{
+        motor_id: (math.radians(lower), math.radians(upper))
+        for motor_id, (lower, upper) in {
+            5: (-38.6, 31.2), 6: (-36.2, 28.1), 11: (-31.2, 38.6), 12: (-28.1, 36.2),
+        }.items()
+    },
+}
 FOOT_ROLL_LIMIT_RAD = math.radians(FOOT_ROLL_LIMIT_DEG)
 POLICY_MOTOR_ORDER = tuple(next(i for i, n in ver2.NAME_BY_ID.items() if n == name) for name in ver2.POLICY_JOINT_ORDER)
 
@@ -120,11 +136,11 @@ class RobotModel:
         return {self.motor_id_for(name): target for name, target in self.hold_joint_pos.items()}
 
 
-def _model(name, names, hold=False):
+def _model(name, names, hold=False, joint_limits=JOINT_LIMITS_BY_ID, stop_limits=STOP_LIMITS_BY_ID):
     by_name = {motor_id: names.NAME_BY_ID[motor_id] for motor_id in names.NAME_BY_ID}
     return RobotModel(
         name,
-        {by_name[motor_id]: bounds for motor_id, bounds in JOINT_LIMITS_BY_ID.items()},
+        {by_name[motor_id]: bounds for motor_id, bounds in joint_limits.items()},
         dict(names.DEFAULT_JOINT_POS),
         FootRollClip(
             limit=FOOT_ROLL_LIMIT_RAD,
@@ -132,7 +148,7 @@ def _model(name, names, hold=False):
             pairs=tuple((by_name[upper], by_name[lower], sign) for upper, lower, sign in FOOT_ROLL_PAIR_IDS),
         ),
         tuple(MOTOR_IDS),
-        {by_name[motor_id]: bounds for motor_id, bounds in STOP_LIMITS_BY_ID.items()},
+        {by_name[motor_id]: bounds for motor_id, bounds in stop_limits.items()},
         dict(names.NAME_BY_ID),
         names.POLICY_JOINT_ORDER,
         names.PASSIVE_CLOSED_LOOP_JOINTS,
@@ -140,7 +156,7 @@ def _model(name, names, hold=False):
     )
 
 
-VER2_EDU = _model("ver2_edu", ver2)
+VER2_EDU = _model("ver2_edu", ver2, joint_limits=VER2_JOINT_LIMITS_BY_ID, stop_limits=VER2_STOP_LIMITS_BY_ID)
 VER3 = _model("ver3", ver3, hold=True)
 ROBOT_MODELS = {model.name: model for model in (VER2_EDU,)}
 VER3_MODELS = {model.name: model for model in (VER3,)}
